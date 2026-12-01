@@ -40,6 +40,13 @@
   .desk label{display:flex;align-items:center;justify-content:space-between;gap:12px}
   .desk input,.desk select{width:128px;accent-color:#e1251b}
   .desk select{background:#313438;color:white;border:1px solid #777;border-radius:4px;padding:4px}
+  .desk{max-height:58vh;overflow:auto;width:274px}
+  .desk button{background:#30363a;border:1px solid #727679;border-radius:5px;color:white;padding:5px 8px;cursor:pointer}
+  .desk :disabled{opacity:.45;cursor:default}
+  .desk .actions{display:flex;gap:5px}.actions button{flex:1}
+  #service{color:#ffda90;line-height:1.4}
+  #driveDesk:not([hidden]){display:grid;gap:8px}
+  #modeTitle{font-size:10px;letter-spacing:2px;color:#efefed}
   @media(max-width:540px){.desk{bottom:74px}.badge,.hint{display:none}}
 
   .telemetry{position:absolute;right:30px;bottom:28px;text-align:right}
@@ -93,14 +100,22 @@
   </div>
   <div class="badge">THREE.JS <b>·</b> GOLDEN HOUR BUILD</div>
   <div class="hint">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM</div>
-  <section class="desk" aria-label="Train controls">
-    <label>Speed (km/h)<input id="throttle" type="range" min="0" max="70" value="54"></label>
+  <section class="desk" aria-labelledby="modeTitle">
+    <strong id="modeTitle">ON FOOT</strong>
+    <div id="service" role="status"></div>
+    <button id="interact">Board train (E)</button>
+    <div id="walkHelp">WASD / arrows to walk. Drag to look around.</div>
+    <div id="driveDesk" hidden>
+    <label>Speed (km/h)<input id="throttle" type="range" min="0" max="70" value="0"></label>
+    <button id="stopTrain">Brake to stop</button>
+    <div class="actions" aria-label="Doors"><button id="leftDoor">Left</button><button id="rightDoor">Right</button><button id="bothDoors">Both</button></div>
     <label>Turnout A<select id="pointA"><option value="0">Straight</option><option value="1">Cross</option></select></label>
     <label>Turnout B<select id="pointB"><option value="0">Straight</option><option value="1">Cross</option></select></label>
     <label>Direction<select id="travel"><option value="1">Forward</option><option value="-1">Reverse</option></select></label>
-    <label>Camera<select id="viewMode"><option value="orbit">Exterior orbit</option><option value="cab">Front window</option></select></label>
+    <label>Camera<select id="viewMode"><option value="orbit">Exterior orbit</option><option value="saloon">Boarded car interior</option><option value="cab">Front window</option></select></label>
+    </div>
   </section>
-  <div class="telemetry">
+  <div class="telemetry" hidden>
     <div class="route" id="route">MAIN LINE · BP14</div>
     <div class="speed"><span id="speed">54</span><small>KM/H</small></div>
     <div class="meta">BPLRT · 2 CARS · SMRT</div>
@@ -819,41 +834,6 @@ const points=[['A',-45,-17],['B',17,45]].map(([name,z0,z1],i)=>{
 /* ------------------------------------------------------------------ */
 /*  train textures                                                     */
 /* ------------------------------------------------------------------ */
-function makeWindowStripTexture(){
-  const c = document.createElement('canvas');
-  c.width = 2048; c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#79999b');
-  grad.addColorStop(0.5, '#526d71');
-  grad.addColorStop(1.0, '#344b51');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 2048, 256);
-
-  g.globalAlpha = 0.09;
-  g.fillStyle = '#dff0ff';
-  for (let i = 0; i < 14; i++){
-    const x = i * 160 + 40;
-    g.beginPath();
-    g.moveTo(x, 0); g.lineTo(x + 54, 0); g.lineTo(x + 12, 256); g.lineTo(x - 42, 256);
-    g.closePath(); g.fill();
-  }
-  g.globalAlpha = 1;
-  for (let x=0;x<2048;x+=256){
-    g.fillStyle='#141b20';
-    g.fillRect(x,0,26,256);
-  }
-
-  g.fillStyle = 'rgba(205,212,220,.5)';
-  g.fillRect(0, 0, 2048, 5);
-  g.fillRect(0, 251, 2048, 5);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 function makeLiveryTexture(){
   const c = document.createElement('canvas');
   c.width = 2048; c.height = 192;
@@ -861,14 +841,14 @@ function makeLiveryTexture(){
   g.clearRect(0, 0, 2048, 192);
 
   g.fillStyle='#131b21'; g.fillRect(0,0,2048,192);
-  const colours=['#229db8','#54828e','#c6d2cf','#117e9b'];
-  for(let i=0;i<54;i++) for(let row=0;row<2;row++){
-    if((i+row)%7===0 || Math.abs(i-27)<5) continue;
-    const x=i*38, y=82+row*47+(i%2)*23+15*Math.sin(i*.33);
-    g.fillStyle=colours[(i*3+row)%4]; g.beginPath();
+  const colours=['#4bddc8','#66dfb5','#e1e4df','#55518e','#35788d'];
+  for(let i=0;i<52;i++) for(let row=0;row<3;row++){
+    if((i+row*4)%9===0 || Math.abs(i-26)<4) continue;
+    const x=i*40, y=58+row*49+(i%2)*24+24*Math.sin(i*.38);
+    g.fillStyle=colours[row===2?3+(i%2):(i*3+row)%5]; g.beginPath();
     for(let j=0;j<6;j++){
       const a=j*Math.PI/3;
-      g.lineTo(x+22*Math.cos(a),y+24*Math.sin(a));
+      g.lineTo(x+22*Math.cos(a),y+27*Math.sin(a));
     }
     g.closePath(); g.fill();
   }
@@ -916,28 +896,33 @@ scene.add(train);
     clearcoat: 0.9, clearcoatRoughness: 0.16, envMapIntensity: 1.15
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0a1a26, metalness: 0.9, roughness: 0.08,
-    envMapIntensity: 1.6, emissive: 0x081826, emissiveIntensity: 0.4
+    color:0x91bcc3,transparent:true,opacity:.21,depthWrite:false,side:THREE.DoubleSide,roughness:.18
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d2025, metalness: 0.55, roughness: 0.6 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xd7d7d2, metalness: 0.3, roughness: 0.45 });
 
-  // main shell
-  const body = new THREE.Mesh(new RoundedBoxGeometry(2.9, 2.55, 13.2, 4, 0.42), bodyMat);
-  body.position.y = 2.25;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  train.add(body);
+  function box(parent,mat,x,y,z,w,h,d){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+    m.position.set(x,y,z); parent.add(m); return m;
+  }
+  const teal=new THREE.MeshStandardMaterial({color:0x00b5c4,roughness:.29,emissive:0x003c43,emissiveIntensity:.35});
+  const steel=new THREE.MeshStandardMaterial({color:0xbfc8ca,metalness:.68,roughness:.24});
+  const floor=new THREE.MeshStandardMaterial({color:0x636467,roughness:.95});
+  const led=new THREE.MeshBasicMaterial({color:0xfff8e6,toneMapped:false});
+  box(train,floor,0,1.08,0,2.85,.12,12.48);
+  box(train,bodyMat,0,3.48,0,2.89,.14,12.48);
+  const ceiling=new THREE.MeshStandardMaterial({color:0xd9dedb,emissive:0xa6b6b8,emissiveIntensity:.65,roughness:.8});
+  box(train,ceiling,0,3.41,0,2.82,.012,12.48);
 
   // lower skirt
-  const skirt = new THREE.Mesh(new RoundedBoxGeometry(2.78, 0.62, 13.0, 2, 0.12), bodyMat);
-  skirt.position.y = 0.92;
+  const skirt = new THREE.Mesh(new RoundedBoxGeometry(2.91, 0.50, 12.54, 3, 0.09), bodyMat);
+  skirt.position.y = 0.845;
   skirt.castShadow = true;
   train.add(skirt);
 
   // roof cap + equipment
-  const roof = new THREE.Mesh(new RoundedBoxGeometry(2.62, 0.32, 12.5, 2, 0.14), roofMat);
-  roof.position.y = 3.62;
+  const roof = new THREE.Mesh(new RoundedBoxGeometry(2.88, 0.24, 12.55, 4, 0.115), roofMat);
+  roof.position.y = 3.54;
   roof.castShadow = true;
   train.add(roof);
   for (const z of [-3.3, 3.3]){
@@ -947,57 +932,117 @@ scene.add(train);
     train.add(pod);
   }
 
-  // window strips (both sides)
-  const windowTex = makeWindowStripTexture();
-  const windowMat = new THREE.MeshStandardMaterial({
-    map: windowTex, metalness: 0.32, roughness: 0.22, envMapIntensity: 1.1
-  });
-  for (const side of [-1, 1]){
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.25, 12.0), windowMat);
-    strip.position.set(side * 1.452, 2.72, 0);
-    train.add(strip);
+  // The same outline cuts the wall, forms the rubber gasket and fills the
+  // aperture with a single pane. The end window has clipped lower corners.
+  function outline(w,h,r,chin=0){
+    const s=new THREE.Shape(),a=w/2,b=h/2;
+    s.moveTo(-a+r,b);s.lineTo(a-r,b);s.quadraticCurveTo(a,b,a,b-r);
+    s.lineTo(a,-b+r+chin);s.quadraticCurveTo(a,-b+chin,a-r/2,-b+chin/2);
+    s.lineTo(a-r-chin,-b);s.lineTo(-a+r+chin,-b);s.lineTo(-a+r/2,-b+chin/2);
+    s.quadraticCurveTo(-a,-b+chin,-a,-b+r+chin);s.lineTo(-a,b-r);
+    s.quadraticCurveTo(-a,b,-a+r,b);return s;
   }
-
-  // livery decals
-  const liveryTex = makeLiveryTexture();
-  const liveryMat = new THREE.MeshStandardMaterial({
-    map: liveryTex, transparent: true, roughness: 0.4, metalness: 0.1, envMapIntensity: 1.0
-  });
-  for (const side of [-1, 1]){
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(12.0, .74), liveryMat);
-    decal.position.set(side * 1.472, 1.73, 0);
-    decal.rotation.y = side * Math.PI / 2;
-    train.add(decal);
+  function glazedPanel(parent,x,z,rotation,width,paneWidth){
+    const base=1.14,top=3.42,mid=2.68,h=1.33;
+    const wall=new THREE.Shape();
+    wall.moveTo(-width/2,base-mid);wall.lineTo(width/2,base-mid);
+    wall.lineTo(width/2,top-mid);wall.lineTo(-width/2,top-mid);wall.closePath();
+    const rim=outline(paneWidth,h,.08);
+    const pane=outline(paneWidth-.09,h-.09,.055);
+    wall.holes.push(rim);const seal=rim.clone();seal.holes.push(pane);
+    for(const [shape,depth,mat] of [[wall,.064,bodyMat],[seal,.066,darkMat],[pane,0,glassMat]]){
+      const g=depth?new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false}):new THREE.ShapeGeometry(shape);
+      g.translate(0,0,-depth/2);
+      const m=new THREE.Mesh(g,mat);m.position.set(x,mid,z);m.rotation.y=rotation;parent.add(m);
+    }
+    const mask=new THREE.Mesh(new THREE.ShapeGeometry(wall),darkMat);
+    mask.position.set(x+Math.sin(rotation)*.033,mid,z);mask.rotation.y=rotation;parent.add(mask);
   }
-
-  // windscreen
-  // One shared full-height double-leaf door graphic, two openings per side.
-  const panel = document.createElement('canvas');
-  panel.width=256; panel.height=256;
-  const ink=panel.getContext('2d');
-  ink.fillStyle='#30383a'; ink.fillRect(0,0,256,256);
-  for (const x of [5,130]){
-    ink.fillStyle='#151d22'; ink.fillRect(x,4,121,247);
-    ink.fillStyle='#eceeed'; ink.fillRect(x,221,121,30);
-    ink.fillStyle='#25363e'; ink.fillRect(x+9,14,103,115);
-    ink.fillStyle='#577781'; ink.fillRect(x+14,19,93,105);
+  const livery=new THREE.MeshStandardMaterial({map:makeLiveryTexture()});
+  function sideFinish(parent,side,x,localZ,closedZ,w){
+    const g=new THREE.PlaneGeometry(w,.69),uv=g.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setX(i,.5+(-side*closedZ+(uv.getX(i)-.5)*w)/12.44);
+    const decal=new THREE.Mesh(g,livery);
+    decal.position.set(x+side*.035,1.665,localZ);decal.rotation.y=side*Math.PI/2;parent.add(decal);
+    box(parent,bodyMat,x,1.23,localZ,.074,.18,w);
   }
-  const doorTexture=new THREE.CanvasTexture(panel);
-  doorTexture.colorSpace=THREE.SRGBColorSpace;
-  const doorMat=new THREE.MeshStandardMaterial({map:doorTexture,roughness:.52});
-  const doorGeo=new THREE.PlaneGeometry(2.1,2.27);
-  for (const side of [-1,1]) for (const z of [-3.1,3.1]){
-    const door=new THREE.Mesh(doorGeo,doorMat);
-    door.position.set(side*1.49,2.18,z);
-    door.rotation.y=side*Math.PI/2;
-    train.add(door);
+  const display=new THREE.MeshBasicMaterial({map:makeSignTexture()});
+  function rod(x1,y1,z1,x2,y2,z2,r,mat){
+    const v=new THREE.Vector3(x2-x1,y2-y1,z2-z1);
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,v.length(),8),mat);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());
+    m.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);train.add(m);
   }
-
+  for(const side of [-1,1]){
+    for(const [z,w] of [[-5.185,2.07],[0,4.1],[5.185,2.07]]){
+      glazedPanel(train,side*1.42,z,side*Math.PI/2,w,w-.28);
+      sideFinish(train,side,side*1.42,z,z,w);
+      for(const [x,y,d,h,mat] of [[1.14,1.43,.44,.37,bodyMat],[1.12,1.65,.52,.13,teal],[1.32,1.89,.12,.47,teal]]){
+        const bench=new THREE.Mesh(new RoundedBoxGeometry(d,h,w-.23,2,.055),mat);
+        bench.position.set(side*x,y,z);if(h===.47) bench.rotation.z=-side*.10;train.add(bench);
+      }
+      for(const tip of [-1,1]) rod(side*.81,1.14,z+tip*(w/2-.14),side*.81,3.4,z+tip*(w/2-.14),.026,steel);
+    }
+    for(const z of [-3.1,3.1]) for(const sign of [-1,1]){
+      const leaf=new THREE.Group();leaf.position.set(side*1.50,0,z+sign*.525);
+      leaf.userData.door={side,sign,rest:leaf.position.z};
+      glazedPanel(leaf,0,0,side*Math.PI/2,1.05,.78);
+      sideFinish(leaf,side,0,0,leaf.position.z,1.035);
+      box(leaf,darkMat,0,2.28,-sign*.512,.07,2.28,.025);train.add(leaf);
+    }
+    box(train,led,side*.46,3.405,0,.23,.026,12.7);
+    rod(side*.81,3.19,-6.12,side*.81,3.19,6.12,.027,steel);
+    for(let z=-5.8;z<6;z+=.91){
+      const x=side*.81;
+      rod(x,3.19,z,x,3.01,z,.015,steel);
+      rod(x,3.01,z,x,2.86,z-.09,.018,teal);rod(x,2.86,z-.09,x,2.86,z+.09,.018,teal);
+      rod(x,2.86,z+.09,x,3.01,z,.018,teal);
+    }
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(1.4,.18),display);
+    sign.position.set(side*1.35,3.32,3.1);sign.rotation.y=-side*Math.PI/2;train.add(sign);
+  }
+  // Loft the silver shoulders from the saloon section into a narrower,
+  // raked face. Every outline uses the same sample count around its edge.
+  const faceDepth=y=>6.79-.15*(y-.75);
+  const windGlass=glassMat.clone();windGlass.color.setHex(0x536678);windGlass.opacity=.48;
+  const silver=bodyMat.clone(),bezel=darkMat.clone();
+  silver.side=bezel.side=THREE.DoubleSide;
   for(const end of [-1,1]){
-    const frame=new THREE.Mesh(new RoundedBoxGeometry(2.48,2.04,.25,4,.12),darkMat);
-    frame.position.set(0,2.58,end*6.51); train.add(frame);
-    const pane=new THREE.Mesh(new RoundedBoxGeometry(2.19,1.59,.12,4,.06),glassMat);
-    pane.position.set(0,2.56,end*6.63); train.add(pane);
+    function contour(w,h,cy,r,chin,depth){
+      return outline(w,h,r,chin).getSpacedPoints(96).map(p=>
+        new THREE.Vector3(end*p.x,p.y+cy,end*depth(p.y+cy)));
+    }
+    function band(a,b,mat){
+      const vertices=[];
+      for(let i=0;i<a.length-1;i++)for(const v of [a[i],b[i],a[i+1],a[i+1],b[i],b[i+1]]) vertices.push(v.x,v.y,v.z);
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.computeVertexNormals();
+      train.add(new THREE.Mesh(g,mat));
+    }
+    const back=contour(2.90,3.06,2.13,.13,.02,()=>6.20);
+    const cheek=contour(2.72,2.92,2.13,.21,.12,faceDepth);
+    const rim=contour(2.51,2.07,2.50,.19,.34,faceDepth);
+    const opening=outline(2.27,1.83,.15,.32);
+    band(back,cheek,silver);band(cheek,rim,silver);
+    band(rim,contour(2.27,1.83,2.50,.15,.32,faceDepth),bezel);
+    function face(shape,mat,cy,offset){
+      const g=new THREE.ShapeGeometry(shape),p=g.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const y=p.getY(i)+cy;p.setXYZ(i,end*p.getX(i),y,end*(faceDepth(y)+offset));
+      }
+      g.computeVertexNormals();const mesh=new THREE.Mesh(g,mat);train.add(mesh);return mesh;
+    }
+    face(opening,windGlass,2.50,0);
+    face(outline(2.05,.21,.08),bezel,1.08,.01);
+    rod(0,1.67,end*(faceDepth(1.67)+.022),end*.75,1.97,end*(faceDepth(1.97)+.022),.018,darkMat);
+    for(const side of [-1,1]){
+      function lamp(scale){
+        const s=new THREE.Shape(),x=v=>side*(1.08+v*scale),y=v=>1.52+v*scale;
+        s.moveTo(x(.07),y(.22));s.quadraticCurveTo(x(.17),y(.16),x(.16),y(-.16));
+        s.quadraticCurveTo(x(.03),y(-.19),x(-.14),y(-.13));s.lineTo(x(.07),y(.22));return s;
+      }
+      face(lamp(1),bezel,0,.014);
+      const lens=face(lamp(.76),redMarker,0,.019);lens.userData.lampEnd=end;
+    }
   }
 
   // bumpers / couplers
@@ -1006,29 +1051,6 @@ scene.add(train);
     bumper.scale.set(.28,.65,1.8);
     bumper.position.set(0, .77, z * 6.57);
     train.add(bumper);
-  }
-
-  // headlights
-  for (const sx of [-1.02, 1.02]){
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.06), darkMat);
-    housing.rotation.z=Math.sign(sx)*.48;
-    housing.position.set(sx, 1.4, 6.6);
-    train.add(housing);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), redMarker);
-    lens.userData.lampEnd=1;
-    lens.rotation.z=housing.rotation.z;
-    lens.position.set(sx, 1.4, 6.635);
-    train.add(lens);
-
-    const tailHousing = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.06), darkMat);
-    tailHousing.rotation.z=housing.rotation.z;
-    tailHousing.position.set(sx, 1.4, -6.6);
-    train.add(tailHousing);
-    const tailLens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), redMarker);
-    tailLens.userData.lampEnd=-1;
-    tailLens.rotation.z=housing.rotation.z;
-    tailLens.position.set(sx, 1.4, -6.635);
-    train.add(tailLens);
   }
 
   // bogies + wheels
@@ -1101,7 +1123,7 @@ const routeEl = document.getElementById('route');
 
 const throttle=document.getElementById('throttle');
 const viewMode=document.getElementById('viewMode');
-let stationS=4, tailS=-18.3;
+let stationS=STRAIGHT+ARC+HALF+12, tailS=stationS-22.3;
 let speed=0, runningDir=1;
 const ACCEL=1.1, BRAKE=1.45; // metres per second squared
 const lanes=[0,0,0];
@@ -1122,8 +1144,7 @@ function routePoint(s,out){
 function direction(s){
   return routePoint(s+.01,tangent).sub(routePoint(s-.01,probe)).multiplyScalar(50);
 }
-const trailer=new THREE.Group();
-for(const part of train.children) if(part.isMesh) trailer.add(part.clone());
+const trailer=train.clone();
 scene.add(trailer);
 const headlight=new THREE.SpotLight(0xffffff,1500,120,.32,.6,1.4);
 let litDirection=0;
@@ -1138,34 +1159,157 @@ function updateHeadlights(dir){
   headlight.target.position.set(0,.4,dir*80);
   litDirection=dir;
 }
-// The cab camera sees the world and its window surround, not the solid
-// exterior shell. The orbit camera stays independent and retains its zoom.
 const cabCamera=new THREE.PerspectiveCamera(74,camera.aspect,.05,camera.far);
 cabCamera.position.set(0,2.57,5.27);
 cabCamera.rotation.set(-.09,Math.PI,0,'YXZ');
 train.add(cabCamera);
-for(const part of train.children) if(part.isMesh) part.layers.set(1);
-camera.layers.enable(1);
-cabCamera.layers.enable(2);
-const trimMaterial=new THREE.MeshStandardMaterial({color:0x363c40});
-function cabTrim(x,y,z,w,h,d){
-  const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),trimMaterial);
-  part.position.set(x,y,z); part.layers.set(2); train.add(part);
-}
-cabTrim(0,1.57,6.37,3.2,.56,.65);
-cabTrim(0,3.65,6.45,3.2,.42,.28);
-for(const side of [-1,1]) cabTrim(1.25*side,2.58,6.45,.2,2.25,.28);
 const reverseCab=cabCamera.clone();
 reverseCab.position.z*=-1;reverseCab.rotation.y=0;trailer.add(reverseCab);
-for(const part of trailer.children) if(part.isMesh) part.layers.set(3);
-camera.layers.enable(3);cabCamera.layers.enable(3);reverseCab.layers.enable(1);
-for(const part of train.children.filter(p=>p.isMesh && p.layers.isEnabled(2))){
-  const trim=part.clone();trim.position.z*=-1;trailer.add(trim);
+const saloon=cabCamera.clone();
+saloon.position.set(.12,2.71,-5.6);saloon.rotation.x=-.09;
+train.add(saloon);
+const consist=[train,trailer];
+const leaves=consist.flatMap(car=>car.children.filter(p=>p.userData.door));
+const doorAmount=[0,1],doorTarget=[0,1]; // Local -X, +X; +X is left facing the A-end.
+const indexOfSide=side=>side>0?1:0;
+const deckY=RAIL_TOP+1.14, platformX=2*RADIUS-3.5;
+const platformSide=x=>Math.sign(x-platformX);
+const platformZ=22,edge=1.58,width=3;
+function block(parent,color,x,y,z,w,h,d){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
+  m.position.set(x,y,z);parent.add(m);return m;
 }
-viewMode.addEventListener('change',()=>{
-  controls.enabled=viewMode.value==='orbit';
-  document.querySelector('.hint').textContent=controls.enabled?'DRAG TO ORBIT / SCROLL TO ZOOM':'FRONT WINDOW / VIEW LOCKED';
+for(const side of [-1,1]){
+  const x=platformX+side*(edge+width/2);
+  block(scene,0xa59f94,x,deckY-.45,0,width,.9,platformZ*2);
+  block(scene,0xe8b44b,platformX+side*(edge+.24),deckY+.009,0,.14,.018,platformZ*2);
+  const railX=x+side*(width/2-.07);
+  block(scene,0x697377,railX,deckY+.98,0,.06,.07,platformZ*2);
+  for(let z=-21;z<=21;z+=3) block(scene,0x697377,railX,deckY+.49,z,.055,.98,.055);
+  for(const z of [-16,0,16]) block(scene,0x878582,x,(deckY-.9)/2,z,.8,deckY-.9,1.2);
+}
+const human=new THREE.Group(),limbs=[];
+block(human,0x2d6877,0,1.12,0,.43,.57,.25);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.16,14,12),new THREE.MeshStandardMaterial({color:0xbd8566}));
+head.scale.y=1.17;head.position.y=1.59;human.add(head);
+for(const s of [-1,1]) for(const leg of [true,false]){
+  const joint=new THREE.Group();joint.position.set(s*(leg?.115:.275),leg?.86:1.36,0);
+  block(joint,leg?0x303a48:0xbd8566,0,leg?-.39:-.25,0,leg?.18:.115,leg?.78:.50,.16);
+  if(leg) block(joint,0x242629,0,-.79,.04,.19,.13,.27);
+  human.add(joint);limbs.push({joint,phase:s*(leg?1:-1)});
+}
+scene.add(human);
+const walkCamera=cabCamera.clone();
+let aboard=null,walkCycle=0;
+const keys=new Set(),landing=new THREE.Vector3(),look=new THREE.Vector3();
+const desk=id=>document.getElementById(id);
+const interact=desk('interact'),service=desk('service'),stopButton=desk('stopTrain');
+const buttons=[desk('leftDoor'),desk('rightDoor'),desk('bothDoors')];
+function sideIndices(n){const left=indexOfSide(runningDir);return n===2?[0,1]:[n===0?left:1-left];}
+buttons.forEach((b,n)=>b.onclick=()=>{
+  if(!aboard || speed!==0)return;
+  const ids=sideIndices(n),target=Number(!ids.every(i=>doorTarget[i]===1));
+  ids.forEach(i=>doorTarget[i]=target);throttle.value=0;
 });
+stopButton.onclick=()=>{throttle.value=0;};
+function doorway(){
+  if(speed!==0)return null;
+  let best=null,min=Infinity;
+  for(const car of aboard?[aboard]:consist) for(const side of [-1,1]){
+    const i=indexOfSide(side);
+    if(doorTarget[i]!==1 || doorAmount[i]!==1)continue;
+    for(const z of [-3.1,3.1]){
+      landing.set(side*2.05,1.14,z);car.localToWorld(landing);
+      const offset=Math.abs(landing.x-platformX);
+      if(offset<edge || offset>edge+width || Math.abs(landing.z)>platformZ-.4)continue;
+      const distance=aboard?Math.abs(z-saloon.position.z):landing.distanceTo(human.position);
+      if(distance<min && (aboard || distance<1.55)){min=distance;best={car,point:landing.clone()};}
+    }
+  }
+  return best;
+}
+function transfer(){
+  const d=doorway();if(!d)return;
+  if(aboard){human.position.copy(d.point);aboard=null;walkYaw=0;walkPitch=.33;}
+  else{aboard=d.car;aboard.add(saloon);viewMode.value='saloon';}
+  human.visible=!aboard;keys.clear();throttle.value=0;endLook();
+}
+interact.onclick=transfer;
+const walkingKeys=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight'];
+window.addEventListener('keydown',e=>{
+  if(e.altKey || e.ctrlKey || e.metaKey)return;
+  if(e.code==='KeyE' && !e.repeat){e.preventDefault();transfer();}
+  else if(!aboard && walkingKeys.includes(e.code)){e.preventDefault();keys.add(e.code);}
+});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+const canvas=renderer.domElement;
+let walkYaw=0,walkPitch=.33,drag=null;
+function lookCamera(){
+  return !aboard?walkCamera:viewMode.value==='saloon'?saloon:viewMode.value==='cab'?(runningDir>0?cabCamera:reverseCab):null;
+}
+function endLook(){
+  const id=drag?.id;drag=null;
+  if(id!==undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+}
+canvas.addEventListener('pointerdown',e=>{
+  const cam=lookCamera();
+  if(!cam || !e.isPrimary || e.button!==0)return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,cam};canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!drag || e.pointerId!==drag.id)return;
+  if(drag.cam!==lookCamera()){endLook();return;}
+  const dx=(e.clientX-drag.x)*.006,dy=(e.clientY-drag.y)*.006;
+  drag.x=e.clientX;drag.y=e.clientY;
+  if(!aboard){walkYaw-=dx;walkPitch=THREE.MathUtils.clamp(walkPitch+dy,-.12,1.25);}
+  else{drag.cam.rotation.y-=dx;drag.cam.rotation.x=THREE.MathUtils.clamp(drag.cam.rotation.x-dy,-1.40,1.40);}
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{
+  if(e.pointerId===drag?.id)endLook();
+});
+viewMode.addEventListener('change',endLook);
+window.addEventListener('blur',()=>{keys.clear();endLook();});
+function walking(dt){
+  const s=platformSide(human.position.x);
+  const input=(a,b)=>Number(keys.has(a)||keys.has(b));
+  const f=input('KeyW','ArrowUp')-input('KeyS','ArrowDown'),r=input('KeyD','ArrowRight')-input('KeyA','ArrowLeft');
+  const yaw=Math.atan2(.8*s,.6*s)+walkYaw,bx=Math.sin(yaw),bz=Math.cos(yaw);
+  const dx=-bx*f+bz*r,dz=-bz*f-bx*r,k=2.7*dt/Math.max(1,Math.hypot(f,r));
+  human.position.x=platformX+s*THREE.MathUtils.clamp(s*(human.position.x+dx*k-platformX),edge+.24,edge+width-.24);
+  human.position.z=THREE.MathUtils.clamp(human.position.z+dz*k,-platformZ+.3,platformZ-.3);
+  if(f||r){walkCycle+=dt*8;human.rotation.y=Math.atan2(dx,dz);}
+  for(const {joint,phase} of limbs) joint.rotation.x=(f||r)?phase*.44*Math.sin(walkCycle):0;
+  // Shorten the orbit arm on the track-facing edge instead of passing
+  // the camera through a parked car when the player looks back at the platform.
+  const room=s*(human.position.x-platformX)-1.61;
+  const arm=Math.min(4.5*Math.cos(walkPitch),s*bx<-.001?room/(-s*bx):Infinity);
+  walkCamera.position.copy(human.position).add(look.set(bx*arm,1.30+4.5*Math.sin(walkPitch),bz*arm));
+  walkCamera.lookAt(look.copy(human.position).add(landing.set(-bx*.5,1.20,-bz*.5)));
+}
+let lastDeskState='';
+function serviceDesk(){
+  const d=doorway(),locked=doorAmount.some(Boolean)||doorTarget.some(Boolean);
+  const state=[!!aboard,!!d,locked,speed===0,runningDir,...doorTarget,viewMode.value].join(':');
+  if(state===lastDeskState)return;
+  lastDeskState=state;
+  interact.disabled=!d;interact.textContent=aboard?'Alight onto platform (E)':'Board train (E)';
+  for(const el of [viewMode,travel,...points.map(p=>p.selector),stopButton]) el.disabled=!aboard;
+  throttle.disabled=!aboard || locked;
+  buttons.forEach((b,n)=>{
+    const open=sideIndices(n).every(i=>doorTarget[i]);
+    b.disabled=!aboard || speed!==0;b.textContent=(open?'Close ':'Open ')+['left','right','both'][n];
+  });
+  desk('driveDesk').hidden=!aboard;desk('walkHelp').hidden=!!aboard;
+  desk('modeTitle').textContent=aboard?'DRIVING DESK':'ON FOOT';
+  document.querySelector('.telemetry').hidden=!aboard;
+  const text=!aboard?(d?'At an open door. Press E to board.':'Walk to an open door using WASD or the arrows.'):
+    speed>0?'Operating. Brake alongside the platform to alight.':
+    d?'Platform alongside. Alight or close doors to depart.':
+    locked?'Doors released. Alight only at an open platform-side door.':'Stopped. Open doors or set a target speed.';
+  if(service.textContent!==text)service.textContent=text;
+  document.querySelector('.hint').textContent=!aboard?'PLATFORM / E TO BOARD':
+    viewMode.value==='orbit'?'DRAG TO ORBIT / SCROLL TO ZOOM':'DRAG TO LOOK AROUND';
+}
 for(const axle of axles.slice()){
   const copy=axle.clone();
   axle.children.forEach((part,i)=>{if(wheels.includes(part)) wheels.push(copy.children[i]);});
@@ -1210,7 +1354,8 @@ function stepMotion(dt){
   if(speed===0) runningDir=requestedDir;
   const dir=runningDir;
   const scale=direction(stationS).length();
-  let limit=dir===requestedDir?Number(throttle.value)/3.6:0;
+  const sealed=doorAmount.every(v=>v===0)&&doorTarget.every(v=>v===0);
+  let limit=aboard && sealed && dir===requestedDir?Number(throttle.value)/3.6:0;
   let stopDistance=Infinity;
   const passages=[];
   let predictedLane=null;
@@ -1266,8 +1411,18 @@ function updateSignals(){
     }
   }
 }
+updateTrainTransform();
+human.position.copy(train.localToWorld(new THREE.Vector3(2.5,1.14,-3.1)));
 function animate(){
   const dt = Math.min(clock.getDelta(), 0.05);
+  for(const i of [0,1]){
+    const diff=doorTarget[i]-doorAmount[i];
+    doorAmount[i]+=Math.sign(diff)*Math.min(dt*.85,Math.abs(diff));
+  }
+  for(const leaf of leaves){
+    const {side,sign,rest}=leaf.userData.door;
+    leaf.position.z=rest+sign*1.08*smoothstep(0,1,doorAmount[indexOfSide(side)]);
+  }
   const advance=stepMotion(dt);
   const dir=runningDir;
   updateHeadlights(dir);
@@ -1286,7 +1441,10 @@ function animate(){
   shift.copy(focus).sub(controls.target);
   camera.position.add(shift);
   controls.target.copy(focus);
+  controls.enabled=!!aboard && viewMode.value==='orbit';
   if(controls.enabled) controls.update();
+  if(!aboard) walking(dt);
+  serviceDesk();
 
   if (camera.position.y < 3.2) camera.position.y = 3.2;
 
@@ -1301,7 +1459,7 @@ function animate(){
   routeEl.textContent=points.map(p=>`${p.name}: ${p.status}`).join(' / ');
   speedEl.textContent = String(Math.round(speed*3.6));
 
-  renderer.render(scene, controls.enabled?camera:dir>0?cabCamera:reverseCab);
+  renderer.render(scene,!aboard?walkCamera:controls.enabled?camera:viewMode.value==='saloon'?saloon:dir>0?cabCamera:reverseCab);
 
   if (firstFrame){
     firstFrame = false;
@@ -1320,6 +1478,7 @@ window.addEventListener('resize', () => {
   cabCamera.updateProjectionMatrix();
   reverseCab.aspect=camera.aspect;
   reverseCab.updateProjectionMatrix();
+  for(const cam of [saloon,walkCamera]){cam.aspect=camera.aspect;cam.updateProjectionMatrix();}
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 </script>

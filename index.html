@@ -34,6 +34,13 @@
   .hint{position:absolute;left:30px;bottom:30px;font-size:9.5px;letter-spacing:2.6px;
     color:rgba(255,255,255,.62)}
   .hint span{color:#ffcf7a;margin:0 4px}
+  .desk{position:absolute;left:18px;bottom:55px;display:grid;gap:8px;padding:12px 14px;
+    background:rgba(17,20,24,.91);border:1px solid #555;border-radius:10px;pointer-events:auto;
+    font-size:12px;color:#eee;max-width:calc(100vw - 36px)}
+  .desk label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .desk input,.desk select{width:128px;accent-color:#e1251b}
+  .desk select{background:#313438;color:white;border:1px solid #777;border-radius:4px;padding:4px}
+  @media(max-width:540px){.desk{bottom:74px}.badge,.hint{display:none}}
 
   .telemetry{position:absolute;right:30px;bottom:28px;text-align:right}
   .telemetry .route{font-size:9px;letter-spacing:2.4px;color:#e8c980;margin-bottom:7px}
@@ -86,6 +93,13 @@
   </div>
   <div class="badge">THREE.JS <b>·</b> GOLDEN HOUR BUILD</div>
   <div class="hint">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM</div>
+  <section class="desk" aria-label="Train controls">
+    <label>Speed (km/h)<input id="throttle" type="range" min="0" max="70" value="54"></label>
+    <label>Turnout A<select id="pointA"><option value="0">Straight</option><option value="1">Cross</option></select></label>
+    <label>Turnout B<select id="pointB"><option value="0">Straight</option><option value="1">Cross</option></select></label>
+    <label>Direction<select id="travel"><option value="1">Forward</option><option value="-1">Reverse</option></select></label>
+    <label>Camera<select id="viewMode"><option value="orbit">Exterior orbit</option><option value="cab">Front window</option></select></label>
+  </section>
   <div class="telemetry">
     <div class="route" id="route">MAIN LINE · BP14</div>
     <div class="speed"><span id="speed">54</span><small>KM/H</small></div>
@@ -119,6 +133,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 const RAIL_TOP = 9.32;
 const HALF = 85, RADIUS = 24, STRAIGHT = HALF * 2, ARC = Math.PI * RADIUS;
 const CIRCUIT = 2 * (STRAIGHT + ARC);
+const ROAD_X = RADIUS - 3.5;
 const SUN_DIR = new THREE.Vector3(-0.42, 0.17, 0.89).normalize();
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
@@ -137,6 +152,16 @@ function circuitPoint(s, branch, out){
   if (s <= STRAIGHT) return out.set(-3.5+2*RADIUS,RAIL_TOP,HALF-s);
   const a = (s-STRAIGHT)/RADIUS;
   return out.set(-3.5+RADIUS*(1+Math.cos(a)),RAIL_TOP,-HALF-RADIUS*Math.sin(a));
+}
+
+function loopPoint(s,lane,out){
+  circuitPoint(s,0,out);
+  s=THREE.MathUtils.euclideanModulo(s,CIRCUIT);
+  const angle=Math.min(Math.PI,Math.max(0,(s-STRAIGHT)/RADIUS))+
+    Math.min(Math.PI,Math.max(0,(s-2*STRAIGHT-ARC)/RADIUS));
+  out.x+=7*lane*Math.cos(angle);
+  out.z-=7*lane*Math.sin(angle);
+  return out;
 }
 
 function mulberry32(a){
@@ -340,16 +365,20 @@ const road = new THREE.Mesh(
   new THREE.BoxGeometry(15, 0.24, 900),
   new THREE.MeshStandardMaterial({ color: 0x1a1b20, roughness: 0.85 })
 );
-road.position.y = 0.0;
+road.position.x = ROAD_X;
 road.receiveShadow = true;
 scene.add(road);
+const divider=new THREE.Mesh(new THREE.BoxGeometry(1.8,.4,900),
+  new THREE.MeshStandardMaterial({color:0x79796d}));
+divider.position.set(ROAD_X,.2,0);
+scene.add(divider);
 
 for (const side of [-1, 1]){
   const walk = new THREE.Mesh(
     new THREE.BoxGeometry(5, 0.36, 900),
     new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 0.95 })
   );
-  walk.position.set(side * 10, 0.18, 0);
+  walk.position.set(ROAD_X + side * 10, 0.18, 0);
   walk.receiveShadow = true;
   scene.add(walk);
 }
@@ -358,14 +387,14 @@ for (const side of [-1, 1]){
 {
   const dashGeo = new THREE.BoxGeometry(0.14, 0.02, 3.0);
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xbdb59c, roughness: 0.8, emissive: 0x2b2518, emissiveIntensity: 0.4 });
-  const lanes = [-3.8, 0, 3.8];
-  const count = lanes.length * 90;
+  const lanes = [-4.2, 4.2];
+  const count = lanes.length * 88;
   const dashes = new THREE.InstancedMesh(dashGeo, dashMat, count);
   const m = new THREE.Matrix4();
   let idx = 0;
   for (const lx of lanes){
     for (let z = -440; z < 440; z += 10){
-      m.makeTranslation(lx, 0.13, z);
+      m.makeTranslation(ROAD_X+lx, 0.13, z);
       dashes.setMatrixAt(idx++, m);
     }
   }
@@ -401,11 +430,11 @@ function makeCar(color){
 }
 {
   const colors = [0xd9dbe0, 0x25324f, 0x8e1d1d, 0x22262a, 0xe8e5da, 0x3a5a7a];
-  const lanes = [-5.6, -2.2, 2.2, 5.6];
-  for (let i = 0; i < 2; i++){
+  const lanes = [-5.9, -2.6, 2.6, 5.9];
+  for (let i = 0; i < lanes.length; i++){
     const dir = lanes[i % 4] < 0 ? -1 : 1;
     const car = makeCar(colors[i % colors.length]);
-    car.position.set(lanes[i % 4], 0.12, -260 + rand() * 520);
+    car.position.set(ROAD_X+lanes[i % 4], 0.12, -260 + rand() * 520);
     car.rotation.y = dir < 0 ? Math.PI : 0;
     car.userData.speed = 11 + rand() * 10;
     car.userData.dir = dir;
@@ -422,7 +451,7 @@ const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2b30, metalness: 0.6
 const bulbGeo = new THREE.SphereGeometry(0.17, 8, 8);
 for (const side of [-1, 1]){
   for (let z = -100; z <= 100; z += 100){
-    const x = side * 8.6;
+    const x = ROAD_X + side * 8.6;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.4, 6), poleMat);
     pole.position.set(x, 3.2, z);
     scene.add(pole);
@@ -462,7 +491,7 @@ function makePalm(h){
 for (const side of [-1, 1]){
   for (let z = -100; z <= 100; z += 100){
     const palm = makePalm(5.5 + rand() * 2.6);
-    palm.position.set(side * (11.4 + rand() * 1.2), 0.36, z + (rand() - 0.5) * 10);
+    palm.position.set(ROAD_X + side * (11.4 + rand() * 1.2), 0.36, z + (rand() - 0.5) * 10);
     palm.rotation.y = rand() * Math.PI * 2;
     palm.scale.setScalar(0.9 + rand() * 0.25);
     scene.add(palm);
@@ -523,7 +552,7 @@ const cityMats = [
     const d = 8 + rand() * 12;
     const h = 4.5 + rand() * 4.5;
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cityMats[i % 3]);
-    b.position.set(x>0 && Math.abs(z)<135 ? x+62 : x, h / 2, z);
+    b.position.set(x>0 ? x+62 : x, h / 2, z);
     b.rotation.y = rand() * 0.3;
     scene.add(b);
   }
@@ -560,30 +589,42 @@ const concrete = new THREE.MeshStandardMaterial({ color: 0x8e8a82, roughness: 0.
 const concreteDark = new THREE.MeshStandardMaterial({ color: 0x6d6a64, roughness: 1 });
 
 {
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.1, STRAIGHT), concrete);
+  // Allow for the rigid car ends swinging outside the tyre paths at a turnout.
+  const shoulder=z=>.4+1.6*(1-smoothstep(55,72,Math.abs(z)));
+  function flaredBox(width,height,side=0){
+    const geo=new THREE.BoxGeometry(width,height,STRAIGHT,1,1,68);
+    const pos=geo.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i);
+      pos.setX(i,x+(side || Math.sign(x))*shoulder(pos.getZ(i)));
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const deck = new THREE.Mesh(flaredBox(10.8,1.1), concrete);
   deck.position.y = 8.45;
   deck.castShadow = true;
   deck.receiveShadow = true;
   scene.add(deck);
 
   for (const side of [-1, 1]){
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.2, STRAIGHT), concrete);
+    const wall = new THREE.Mesh(flaredBox(.32,1.2,side), concrete);
     wall.position.set(side * 5.2, 9.6, 0);
     wall.castShadow = true;
     wall.receiveShadow = true;
     scene.add(wall);
 
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, STRAIGHT), concreteDark);
+    const cap = new THREE.Mesh(flaredBox(.44,.09,side), concreteDark);
     cap.position.set(side * 5.2, 10.24, 0);
     scene.add(cap);
 
     // small service lamps on the parapet
     for (let z = -70; z <= 70; z += 70){
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.15, 6), poleMat);
-      post.position.set(side * 5.24, 10.85, z);
+      post.position.set(side * (5.24+shoulder(z)), 10.85, z);
       scene.add(post);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), glowMat);
-      lamp.position.set(side * 5.24, 11.5, z);
+      lamp.position.set(post.position.x, 11.5, z);
       scene.add(lamp);
     }
   }
@@ -596,7 +637,7 @@ const concreteDark = new THREE.MeshStandardMaterial({ color: 0x6d6a64, roughness
       col.castShadow = true;
       pier.add(col);
     }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.8, 1.7), concreteDark);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(9.8+2*shoulder(z), 0.8, 1.7), concreteDark);
     head.position.y = 8.0;
     head.castShadow = true;
     pier.add(head);
@@ -656,7 +697,7 @@ const switchMeshes = [];
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({vertexColors:true}));
     scene.add(mesh);
-    if (moving) switchMeshes.push(mesh);
+    if (moving) switchMeshes.push({mesh,turnout:stations[0]<0?0:1});
   }
   const span = (a,b,n) => Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
   const station = (z,state,p) => p.set(-3.5+state*branchOffset(z),RAIL_TOP,z);
@@ -669,18 +710,21 @@ const switchMeshes = [];
   // Leave open channels in the fixed turnout table for all three guide paths.
   // Each lateral strip ends exactly where the diagonal channel meets it.
   function table(a,b){
-    const bounds=[-4.95,-3.96,-3.04,3.04,3.96,4.95];
+    const centres=t=>[-3.5,3.5,-3.5+branchOffset(t)];
+    const edges=t=>[-4.95,4.95,...centres(t).flatMap(c=>
+      [-1.15,-.77,-.46,.46,.77,1.15].map(offset=>c+offset))].sort((x,y)=>x-y);
     const verts=[],colors=[];
     for(let z=a;z<b;z+=.25){
-      const edges=t=>[...bounds,-3.5+branchOffset(t)-.46,-3.5+branchOffset(t)+.46].sort((x,y)=>x-y);
       const e=edges(z), f=edges(z+.25), mid=edges(z+.125);
       for(let i=0;i<mid.length-1;i++){
         const x=(mid[i]+mid[i+1])/2;
-        const groove=[-3.5,3.5,-3.5+branchOffset(z+.125)].some(c=>Math.abs(c-x)<.46);
+        const distances=centres(z+.125).map(c=>Math.abs(c-x));
+        const groove=distances.some(d=>d<.46);
+        const tyre=distances.some(d=>d>.77 && d<1.15);
         const h=RAIL_TOP+(groove?-.29:0);
         const median=Math.abs(x)<3.04;
         const hazard=median && Math.abs(x+3.5-branchOffset(z+.125))<1.65;
-        const tint=new THREE.Color(groove?0x303438:hazard && (z-a)%2<.25?0xe7b638:median?0xaca79b:0xb7b3aa);
+        const tint=new THREE.Color(groove?0x303438:tyre?0x777269:hazard && (z-a)%2<.25?0xe7b638:median?0xaca79b:0xb7b3aa);
         verts.push(e[i],h,z,f[i],h,z+.25,e[i+1],h,z,e[i+1],h,z,f[i],h,z+.25,f[i+1],h,z+.25);
         for(let k=0;k<6;k++) colors.push(tint.r,tint.g,tint.b);
       }
@@ -711,55 +755,55 @@ const switchMeshes = [];
   const back = [...span(STRAIGHT,STRAIGHT+ARC,60),2*STRAIGHT+ARC,
     ...span(2*STRAIGHT+ARC,CIRCUIT,60).slice(1)];
   sweep(back,circuitPoint,[...beam,...profile]);
-  const inner=(s,_,p)=>{
-    circuitPoint(s,0,p);
-    const angle=Math.min(Math.PI,Math.max(0,(s-STRAIGHT)/RADIUS))+
-      Math.min(Math.PI,Math.max(0,(s-2*STRAIGHT-ARC)/RADIUS));
-    p.x+=7*Math.cos(angle); p.z-=7*Math.sin(angle);
-    return p;
-  };
+  const inner=(s,_,p)=>loopPoint(s,1,p);
   sweep(back,inner,[...beam,...profile]);
   const supports = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4,8.1,1.4),concrete,11);
   const m = new THREE.Matrix4(), p = new THREE.Vector3();
+  function placePier(mesh,i,p){
+    const offset=p.x-ROAD_X;
+    const x=Math.abs(offset)<4.3 ? ROAD_X :
+      ROAD_X+Math.sign(offset)*Math.max(8.5,Math.abs(offset));
+    mesh.setMatrixAt(i,m.makeTranslation(x,4.05,p.z));
+    if(Math.abs(x-p.x)>.01){
+      const cap=new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x-p.x)+1.4,.65,1.4),concreteDark);
+      cap.position.set((x+p.x)/2,7.85,p.z);
+      scene.add(cap);
+    }
+  }
   for (let i=0;i<supports.count;i++){
     circuitPoint(STRAIGHT+(i+.5)*(CIRCUIT-STRAIGHT)/supports.count,0,p);
-    supports.setMatrixAt(i,m.makeTranslation(p.x,4.05,p.z));
+    placePier(supports,i,p);
   }
   scene.add(supports);
   const innerSupports=supports.clone();
   for(let i=0;i<innerSupports.count;i++){
     inner(STRAIGHT+(i+.5)*(CIRCUIT-STRAIGHT)/innerSupports.count,0,p);
-    innerSupports.setMatrixAt(i,m.makeTranslation(p.x,4.05,p.z));
+    placePier(innerSupports,i,p);
   }
   scene.add(innerSupports);
 }
 
 /* signals */
-function buildSignal(x, z){
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 2.3, 6),
-    new THREE.MeshStandardMaterial({ color: 0x2c2e33, metalness: 0.5, roughness: 0.5 })
-  );
-  pole.position.y = 1.15;
-  g.add(pole);
-  const head = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.62, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x14161a })
-  );
-  head.position.y = 2.45;
-  g.add(head);
-  const green = new THREE.Mesh(
-    new THREE.SphereGeometry(0.075, 8, 8),
-    new THREE.MeshStandardMaterial({ color: 0x0a2a14, emissive: 0x38ff88, emissiveIntensity: 5 })
-  );
-  green.position.set(0, 2.32, -0.12);
-  g.add(green);
-  g.position.set(x, RAIL_TOP, z);
-  scene.add(g);
-}
-buildSignal(4.98, -58);
-buildSignal(-4.98, 52);
+const travel=document.getElementById('travel');
+const signals=[0xff332d,0xfffaf0].map(color=>new THREE.MeshBasicMaterial({color,toneMapped:false}));
+const points=[['A',-45,-17],['B',17,45]].map(([name,z0,z1],i)=>{
+  const forward=i===0?1:-1;
+  const common=i===0?z0:z1, fork=i===0?z1:z0;
+  const lamps=[[0,common,forward],[0,fork,-forward],[1,fork,-forward]].map(([lane,z,dir])=>{
+    const x=lane?1.8:-1.8;
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(.22,.29,.36,12),poleMat);
+    base.position.set(x,RAIL_TOP+.18,z-dir*.7);scene.add(base);
+    const lens=new THREE.Mesh(new THREE.SphereGeometry(.18,16,10),signals[1]);
+    lens.position.copy(base.position);lens.position.y+=.26;scene.add(lens);
+    return {lane,dir,lens};
+  });
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#22272c';ctx.fillRect(0,0,64,64);
+  ctx.fillStyle='white';ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.fillText(name,32,50);
+  const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas)}));
+  label.position.set(-1.8,RAIL_TOP+1.1,common-forward*.7);label.scale.setScalar(.85);scene.add(label);
+  return {name,start:HALF+z0,end:HALF+z1,selector:document.getElementById('point'+name),setting:0,lamps};
+});
 
 /* ------------------------------------------------------------------ */
 /*  train textures                                                     */
@@ -1048,8 +1092,12 @@ const clock = new THREE.Clock();
 const speedEl = document.getElementById('speed');
 const routeEl = document.getElementById('route');
 
-const SPEED = 15; // m/s (~54 km/h)
-let stationS = 4, lap = 0, setting = 0;
+const throttle=document.getElementById('throttle');
+const viewMode=document.getElementById('viewMode');
+let stationS=4, tailS=-18.3;
+let speed=0, runningDir=1;
+const ACCEL=1.1, BRAKE=1.45; // metres per second squared
+const lanes=[0,0,0];
 const front=new THREE.Vector3(), rear=new THREE.Vector3(), probe=new THREE.Vector3();
 const tangent=new THREE.Vector3();
 let firstFrame = true;
@@ -1057,34 +1105,69 @@ let firstFrame = true;
 const focus = new THREE.Vector3();
 const shift = new THREE.Vector3();
 
-function direction(s,state){
-  return circuitPoint(s+.01,state,tangent).sub(circuitPoint(s-.01,state,probe)).multiplyScalar(50);
+function routePoint(s,out){
+  if(s<0 || s>STRAIGHT) return loopPoint(s,s<0?lanes[0]:lanes[2],out);
+  const z=s-HALF;
+  const lane=lanes[0]+(lanes[1]-lanes[0])*smoothstep(-45,-17,z)+
+    (lanes[2]-lanes[1])*smoothstep(17,45,z);
+  return out.set(-3.5+7*lane,RAIL_TOP,z);
+}
+function direction(s){
+  return routePoint(s+.01,tangent).sub(routePoint(s-.01,probe)).multiplyScalar(50);
 }
 const trailer=new THREE.Group();
 for(const part of train.children) if(part.isMesh) trailer.add(part.clone());
 scene.add(trailer);
+// The cab camera sees the world and its window surround, not the solid
+// exterior shell. The orbit camera stays independent and retains its zoom.
+const cabCamera=new THREE.PerspectiveCamera(74,camera.aspect,.05,camera.far);
+cabCamera.position.set(0,2.57,5.27);
+cabCamera.rotation.set(-.09,Math.PI,0,'YXZ');
+train.add(cabCamera);
+for(const part of train.children) if(part.isMesh) part.layers.set(1);
+camera.layers.enable(1);
+cabCamera.layers.enable(2);
+const trimMaterial=new THREE.MeshStandardMaterial({color:0x363c40});
+function cabTrim(x,y,z,w,h,d){
+  const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),trimMaterial);
+  part.position.set(x,y,z); part.layers.set(2); train.add(part);
+}
+cabTrim(0,1.57,6.37,3.2,.56,.65);
+cabTrim(0,3.65,6.45,3.2,.42,.28);
+for(const side of [-1,1]) cabTrim(1.25*side,2.58,6.45,.2,2.25,.28);
+const reverseCab=cabCamera.clone();
+reverseCab.position.z*=-1;reverseCab.rotation.y=0;trailer.add(reverseCab);
+for(const part of trailer.children) if(part.isMesh) part.layers.set(3);
+camera.layers.enable(3);cabCamera.layers.enable(3);reverseCab.layers.enable(1);
+for(const part of train.children.filter(p=>p.isMesh && p.layers.isEnabled(2))){
+  const trim=part.clone();trim.position.z*=-1;trailer.add(trim);
+}
+viewMode.addEventListener('change',()=>{
+  controls.enabled=viewMode.value==='orbit';
+  document.querySelector('.hint').textContent=controls.enabled?'DRAG TO ORBIT / SCROLL TO ZOOM':'FRONT WINDOW / VIEW LOCKED';
+});
 for(const axle of axles.slice()){
   const copy=axle.clone();
   axle.children.forEach((part,i)=>{if(wheels.includes(part)) wheels.push(copy.children[i]);});
   scene.add(copy); axles.push(copy);
 }
 function behind(s,contact,distance){
-  let lo=0, hi=distance+1;
+  let lo=0, hi=(distance+1)*RADIUS/(RADIUS-7);
   for(let i=0;i<15;i++){
     const d=(lo+hi)/2;
-    if(circuitPoint(s-d,setting,probe).distanceToSquared(contact)<distance**2) lo=d;
+    if(routePoint(s-d,probe).distanceToSquared(contact)<distance**2) lo=d;
     else hi=d;
   }
   return s-(lo+hi)/2;
 }
 function poseCar(car,s,firstAxle){
-  circuitPoint(s,setting,front);
+  routePoint(s,front);
   const rearS=behind(s,front,8.3);
-  circuitPoint(rearS,setting,rear);
+  routePoint(rearS,rear);
   car.position.copy(front).lerp(rear,.5);
   car.rotation.y=Math.atan2(front.x-rear.x,front.z-rear.z);
   for(let i=0;i<2;i++){
-    const t=direction(i===0?s:rearS,setting);
+    const t=direction(i===0?s:rearS);
     axles[firstAxle+i].position.copy(i===0?front:rear);
     axles[firstAxle+i].rotation.y=Math.atan2(t.x,t.z);
   }
@@ -1092,19 +1175,89 @@ function poseCar(car,s,firstAxle){
 }
 function updateTrainTransform(){
   const rearS=poseCar(train,stationS,0);
-  poseCar(trailer,behind(rearS,rear,5.7),2);
+  tailS=poseCar(trailer,behind(rearS,rear,5.7),2);
 }
 
+// Cross connects outer-to-inner at A and inner-to-outer at B in forward travel.
+// The disconnected approach must wait for Straight instead of jumping tracks.
+function nextLane(i,dir,lane,setting){
+  if(setting===0) return lane;
+  if(setting!==1 || lane!==(dir>0?i:1-i)) return null;
+  return 1-lane;
+}
+function stepMotion(dt){
+  const requestedDir=Number(travel.value);
+  if(speed===0) runningDir=requestedDir;
+  const dir=runningDir;
+  const scale=direction(stationS).length();
+  let limit=dir===requestedDir?Number(throttle.value)/3.6:0;
+  let stopDistance=Infinity;
+  const passages=[];
+  let predictedLane=null;
+  for(const i of (dir>0?[0,1]:[1,0])){
+    const p=points[i];
+    // The reference axle is always at the A-end of the consist, even in reverse.
+    const low=p.start-3, high=p.end+26;
+    const locked=stationS>low && stationS<high;
+    const request=Number(p.selector.value);
+    const from=dir>0?i:i+1, to=dir>0?i+1:i;
+    const edge=dir>0?low:high;
+    const distance=(edge-stationS)*dir;
+    const incoming=predictedLane??lanes[from];
+    // Station units on the inner curve are longer than metres travelled.
+    // This lower bound keeps the braking envelope conservative on approaches.
+    const metres=distance*(RADIUS-7)/RADIUS;
+    const approachLocked=distance>=0 && speed>0 &&
+      metres<=speed*speed/(2*BRAKE)+speed*.1+.2 &&
+      nextLane(i,dir,incoming,p.setting)!==null;
+    if(!locked && !approachLocked){
+      p.setting+=Math.sign(request-p.setting)*Math.min(dt,Math.abs(request-p.setting));
+    }
+    p.status=locked || approachLocked?(request!==p.setting?'QUEUED':locked?'OCCUPIED':'APPROACH'):
+      p.setting!==request?'MOVING':p.setting?'CROSS':'STRAIGHT';
+    if(distance>=0){
+      const lane=nextLane(i,dir,incoming,p.setting);
+      if(lane===null){
+        stopDistance=Math.min(stopDistance,distance);
+        limit=Math.min(limit,Math.max(0,Math.sqrt(2*BRAKE*metres)-BRAKE*dt));
+        if(p.setting===request && metres<speed*speed/(2*BRAKE)+3)
+          p.status=speed>.1?'BRAKING':'HOLD: SET STRAIGHT';
+      }else{
+        predictedLane=lane;
+        passages.push({distance,to,lane});
+      }
+    }
+  }
+  const before=speed;
+  speed+=Math.sign(limit-speed)*Math.min(Math.abs(limit-speed),(limit<speed?BRAKE:ACCEL)*dt);
+  const advance=Math.min(stopDistance,(before+speed)*.5*dt/scale);
+  for(const pass of passages) if(advance>pass.distance) lanes[pass.to]=pass.lane;
+  return advance*dir;
+}
+function updateSignals(){
+  for(const [i,p] of points.entries()){
+    const occupied=stationS+2.6>=p.start && tailS-2.6<=p.end;
+    for(const {lane,dir,lens} of p.lamps){
+      const dest=nextLane(i,dir,lane,p.setting);
+      const beyond=dir>0?p.end:p.start;
+      const onExit=lanes[dir>0?i+1:i]===dest &&
+        stationS+2.6>=beyond+(dir<0?-18:0) && tailS-2.6<=beyond+(dir>0?18:0);
+      lens.material=signals[Number(!occupied && dest!==null && !onExit && p.status!=='MOVING')];
+    }
+  }
+}
 function animate(){
   const dt = Math.min(clock.getDelta(), 0.05);
-  stationS+=SPEED*dt/direction(stationS,setting).length();
-  if(stationS>=CIRCUIT){stationS-=CIRCUIT; lap++;}
-  const branch=lap%2===0?1:0;
-  const approach=smoothstep(5,30,stationS);
-  setting=THREE.MathUtils.lerp(lap===0?0:1-branch,branch,approach);
-  for(const mesh of switchMeshes) mesh.morphTargetInfluences[0]=setting;
+  const advance=stepMotion(dt);
+  const dir=runningDir;
+  stationS+=advance;
+  // Change lap coordinates far from either turnout, where both cars share a lane.
+  if(stationS>=CIRCUIT-100){stationS-=CIRCUIT; lanes.fill(lanes[2]);}
+  if(stationS< -100){stationS+=CIRCUIT; lanes.fill(lanes[0]);}
+  for(const {mesh,turnout} of switchMeshes) mesh.morphTargetInfluences[0]=points[turnout].setting;
   updateTrainTransform();
-  for(const w of wheels) w.rotation.x+=SPEED*dt/.42;
+  updateSignals();
+  for(const w of wheels) w.rotation.x+=speed*dir*dt/.42;
 
   // third-person follow: camera keeps its orbit offset while tracking the train
   focus.copy(train.position).lerp(trailer.position,.5);
@@ -1112,7 +1265,7 @@ function animate(){
   shift.copy(focus).sub(controls.target);
   camera.position.add(shift);
   controls.target.copy(focus);
-  controls.update();
+  if(controls.enabled) controls.update();
 
   if (camera.position.y < 3.2) camera.position.y = 3.2;
 
@@ -1124,11 +1277,10 @@ function animate(){
   }
 
   // hud
-  routeEl.textContent = stationS<30 ? 'SETTING ROUTE' : stationS<HALF+50 ?
-    (branch ? 'PASSING LOOP · LOCKED' : 'STRAIGHT · LOCKED') : 'RETURN LOOP';
-  speedEl.textContent = String(Math.round(SPEED*3.6));
+  routeEl.textContent=points.map(p=>`${p.name}: ${p.status}`).join(' / ');
+  speedEl.textContent = String(Math.round(speed*3.6));
 
-  renderer.render(scene, camera);
+  renderer.render(scene, controls.enabled?camera:dir>0?cabCamera:reverseCab);
 
   if (firstFrame){
     firstFrame = false;
@@ -1143,6 +1295,10 @@ renderer.setAnimationLoop(animate);
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  cabCamera.aspect=camera.aspect;
+  cabCamera.updateProjectionMatrix();
+  reverseCab.aspect=camera.aspect;
+  reverseCab.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 </script>

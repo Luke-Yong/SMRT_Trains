@@ -786,17 +786,28 @@ const switchMeshes = [];
 /* signals */
 const travel=document.getElementById('travel');
 const signals=[0xff332d,0xfffaf0].map(color=>new THREE.MeshBasicMaterial({color,toneMapped:false}));
+const signalBase=new THREE.CylinderGeometry(.18,.23,.28,12);
+const signalHead=new THREE.BoxGeometry(.46,.48,.24);
+const signalLens=new THREE.CircleGeometry(.165,24);
 const points=[['A',-45,-17],['B',17,45]].map(([name,z0,z1],i)=>{
   const forward=i===0?1:-1;
-  const common=i===0?z0:z1, fork=i===0?z1:z0;
-  const lamps=[[0,common,forward],[0,fork,-forward],[1,fork,-forward]].map(([lane,z,dir])=>{
-    const x=lane?1.8:-1.8;
-    const base=new THREE.Mesh(new THREE.CylinderGeometry(.22,.29,.36,12),poleMat);
-    base.position.set(x,RAIL_TOP+.18,z-dir*.7);scene.add(base);
-    const lens=new THREE.Mesh(new THREE.SphereGeometry(.18,16,10),signals[1]);
-    lens.position.copy(base.position);lens.position.y+=.26;scene.add(lens);
-    return {lane,dir,lens};
-  });
+  const common=i===0?z0:z1;
+  const lamps=[];
+  for(const [z,dir] of [[z0,1],[z1,-1]]) for(const lane of [0,1]){
+    const assembly=new THREE.Group();
+    assembly.position.set(lane?1.8:-1.8,RAIL_TOP,z-dir*.7);
+    // The lens normal is local +Z; it must point against incoming travel.
+    assembly.rotation.y=dir===1?Math.PI:0;
+    const base=new THREE.Mesh(signalBase,poleMat);
+    base.position.y=.14;
+    const head=new THREE.Mesh(signalHead,poleMat);
+    head.position.y=.5;
+    const lens=new THREE.Mesh(signalLens,signals[1]);
+    lens.position.set(0,.5,.122);
+    assembly.add(base,head,lens);
+    scene.add(assembly);
+    lamps.push({lane,dir,lens});
+  }
   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
   const ctx=canvas.getContext('2d');ctx.fillStyle='#22272c';ctx.fillRect(0,0,64,64);
   ctx.fillStyle='white';ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.fillText(name,32,50);
@@ -895,6 +906,8 @@ function makeSignTexture(){
 const wheels = [];
 const axles = [];
 const train = new THREE.Group();
+const whiteHeadlamp=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:7,toneMapped:false});
+const redMarker=new THREE.MeshBasicMaterial({color:0xff2018,toneMapped:false});
 scene.add(train);
 
 {
@@ -996,14 +1009,13 @@ scene.add(train);
   }
 
   // headlights
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff2d2, emissiveIntensity: 7 });
-  const tailLensMat = new THREE.MeshStandardMaterial({ color: 0x220505, emissive: 0xff2418, emissiveIntensity: 5 });
   for (const sx of [-1.02, 1.02]){
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.06), darkMat);
     housing.rotation.z=Math.sign(sx)*.48;
     housing.position.set(sx, 1.4, 6.6);
     train.add(housing);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), lensMat);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), redMarker);
+    lens.userData.lampEnd=1;
     lens.rotation.z=housing.rotation.z;
     lens.position.set(sx, 1.4, 6.635);
     train.add(lens);
@@ -1012,17 +1024,12 @@ scene.add(train);
     tailHousing.rotation.z=housing.rotation.z;
     tailHousing.position.set(sx, 1.4, -6.6);
     train.add(tailHousing);
-    const tailLens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), tailLensMat);
+    const tailLens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.05), redMarker);
+    tailLens.userData.lampEnd=-1;
     tailLens.rotation.z=housing.rotation.z;
     tailLens.position.set(sx, 1.4, -6.635);
     train.add(tailLens);
   }
-
-  const headlight = new THREE.SpotLight(0xffe9c4, 1500, 120, 0.32, 0.6, 1.4);
-  headlight.position.set(0, 1.95, 6.9);
-  headlight.target.position.set(0, 0.4, 80);
-  train.add(headlight);
-  train.add(headlight.target);
 
   // bogies + wheels
   const bogieMat = new THREE.MeshStandardMaterial({ color: 0x23262b, metalness: 0.7, roughness: 0.5 });
@@ -1118,6 +1125,19 @@ function direction(s){
 const trailer=new THREE.Group();
 for(const part of train.children) if(part.isMesh) trailer.add(part.clone());
 scene.add(trailer);
+const headlight=new THREE.SpotLight(0xffffff,1500,120,.32,.6,1.4);
+let litDirection=0;
+function updateHeadlights(dir){
+  if(dir===litDirection) return;
+  const leadingCar=dir>0?train:trailer;
+  for(const car of [train,trailer]) for(const part of car.children){
+    if(part.userData.lampEnd) part.material=car===leadingCar && part.userData.lampEnd===dir?whiteHeadlamp:redMarker;
+  }
+  leadingCar.add(headlight,headlight.target);
+  headlight.position.set(0,1.4,dir*6.9);
+  headlight.target.position.set(0,.4,dir*80);
+  litDirection=dir;
+}
 // The cab camera sees the world and its window surround, not the solid
 // exterior shell. The orbit camera stays independent and retains its zoom.
 const cabCamera=new THREE.PerspectiveCamera(74,camera.aspect,.05,camera.far);
@@ -1250,6 +1270,7 @@ function animate(){
   const dt = Math.min(clock.getDelta(), 0.05);
   const advance=stepMotion(dt);
   const dir=runningDir;
+  updateHeadlights(dir);
   stationS+=advance;
   // Change lap coordinates far from either turnout, where both cars share a lane.
   if(stationS>=CIRCUIT-100){stationS-=CIRCUIT; lanes.fill(lanes[2]);}

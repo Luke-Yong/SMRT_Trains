@@ -94,7 +94,7 @@
     <div class="rail-logo">SMRT</div>
     <div>
       <h1>BUKIT PANJANG LRT</h1>
-      <div class="sub">TRACK SWITCH · CROSSOVER 21B</div>
+      <div class="sub">A &middot; B INTERCHANGE &middot; C / DEPOT</div>
       <div class="rule"></div>
     </div>
   </div>
@@ -109,14 +109,22 @@
     <label>Speed (km/h)<input id="throttle" type="range" min="0" max="70" value="0"></label>
     <button id="stopTrain">Brake to stop</button>
     <div class="actions" aria-label="Doors"><button id="leftDoor">Left</button><button id="rightDoor">Right</button><button id="bothDoors">Both</button></div>
-    <label>Turnout A<select id="pointA"><option value="0">Straight</option><option value="1">Cross</option></select></label>
-    <label>Turnout B<select id="pointB"><option value="0">Straight</option><option value="1">Cross</option></select></label>
-    <label>Direction<select id="travel"><option value="1">Forward</option><option value="-1">Reverse</option></select></label>
+    <label>Switch location<select id="switchLocation"></select></label>
+    <label>Alignment<select id="alignment"></select></label>
+    <output id="switchStatus"></output>
+    <label>Direction<select id="travel"><option value="1">Forward</option><option value="-1" selected>Reverse</option></select></label>
     <label>Camera<select id="viewMode"><option value="orbit">Exterior orbit</option><option value="saloon">Boarded car interior</option><option value="cab">Front window</option></select></label>
+    <details><summary>Route guide</summary>
+      <p>B platform a: reverse 1 km to A. Platform d: forward 1 km to C. Leave points straight for these runs.</p>
+      <p>For the depot from A, set B south / A to Cross on the return trip. Continue forward through B on the middle track (faces b and c). Leave the north points straight.</p>
+      <p>Reception: straight for L1, middle ramp for L2, upper ramp for L3. On each floor, straight leads to stable 2; west selects 1 and east selects 3. Reverse to leave.</p>
+    </details>
     </div>
   </section>
   <div class="telemetry" hidden>
     <div class="route" id="route">MAIN LINE · BP14</div>
+    <div class="route" id="stopGuide"></div>
+    <div class="route" id="switchLimit"></div>
     <div class="speed"><span id="speed">54</span><small>KM/H</small></div>
     <div class="meta">BPLRT · 2 CARS · SMRT</div>
   </div>
@@ -137,6 +145,7 @@
 }
 </script>
 
+<script src="./network.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -146,38 +155,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 /*  constants & helpers                                                */
 /* ------------------------------------------------------------------ */
 const RAIL_TOP = 9.32;
-const HALF = 85, RADIUS = 24, STRAIGHT = HALF * 2, ARC = Math.PI * RADIUS;
-const CIRCUIT = 2 * (STRAIGHT + ARC);
-const ROAD_X = RADIUS - 3.5;
+const ROAD_X = 20.5;
+const network=buildRailway();
 const SUN_DIR = new THREE.Vector3(-0.42, 0.17, 0.89).normalize();
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-// The two fixed crossovers share this centreline with the vehicle solver.
-const branchOffset = z => 7 * smoothstep(-45,-17,z) * (1-smoothstep(17,45,z));
-function circuitPoint(s, branch, out){
-  s = THREE.MathUtils.euclideanModulo(s,CIRCUIT);
-  if (s <= STRAIGHT) return out.set(-3.5 + branch*branchOffset(s-HALF),RAIL_TOP,s-HALF);
-  s -= STRAIGHT;
-  if (s <= ARC){
-    const a = s/RADIUS;
-    return out.set(-3.5+RADIUS*(1-Math.cos(a)),RAIL_TOP,HALF+RADIUS*Math.sin(a));
-  }
-  s -= ARC;
-  if (s <= STRAIGHT) return out.set(-3.5+2*RADIUS,RAIL_TOP,HALF-s);
-  const a = (s-STRAIGHT)/RADIUS;
-  return out.set(-3.5+RADIUS*(1+Math.cos(a)),RAIL_TOP,-HALF-RADIUS*Math.sin(a));
-}
-
-function loopPoint(s,lane,out){
-  circuitPoint(s,0,out);
-  s=THREE.MathUtils.euclideanModulo(s,CIRCUIT);
-  const angle=Math.min(Math.PI,Math.max(0,(s-STRAIGHT)/RADIUS))+
-    Math.min(Math.PI,Math.max(0,(s-2*STRAIGHT-ARC)/RADIUS));
-  out.x+=7*lane*Math.cos(angle);
-  out.z-=7*lane*Math.sin(angle);
-  return out;
-}
 
 function mulberry32(a){
   return function(){
@@ -368,7 +351,7 @@ scene.add(fill);
 /*  ground, road, traffic                                              */
 /* ------------------------------------------------------------------ */
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(1800, 1800),
+  new THREE.PlaneGeometry(3200, 3200),
   new THREE.MeshStandardMaterial({ color: 0x14151b, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
@@ -567,7 +550,7 @@ const cityMats = [
     const d = 8 + rand() * 12;
     const h = 4.5 + rand() * 4.5;
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cityMats[i % 3]);
-    b.position.set(x>0 ? x+62 : x, h / 2, z);
+    b.position.set(x>0 ? x+62 : x-24, h / 2, z);
     b.rotation.y = rand() * 0.3;
     scene.add(b);
   }
@@ -580,7 +563,7 @@ const cityMats = [
     const d = 12 + rand() * 16;
     const h = 18 + rand() * 58;
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cityMats[i % 3]);
-    b.position.set(x>0 && Math.abs(z)<140 ? x+45 : x, h / 2, z);
+    b.position.set(x>0 ? x+45 : x, h / 2, z);
     b.rotation.y = rand() * 0.5;
     scene.add(b);
   }
@@ -592,7 +575,7 @@ const cityMats = [
     const d = 14 + rand() * 16;
     const h = 45 + rand() * 95;
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cityMats[i % 3]);
-    b.position.set(x, h / 2, z);
+    b.position.set(x>0?x+72:x, h / 2, z);
     scene.add(b);
   }
 }
@@ -600,71 +583,40 @@ const cityMats = [
 /* ------------------------------------------------------------------ */
 /*  viaduct                                                            */
 /* ------------------------------------------------------------------ */
-const concrete = new THREE.MeshStandardMaterial({ color: 0x8e8a82, roughness: 0.96 });
-const concreteDark = new THREE.MeshStandardMaterial({ color: 0x6d6a64, roughness: 1 });
-
 {
-  // Allow for the rigid car ends swinging outside the tyre paths at a turnout.
-  const shoulder=z=>.4+1.6*(1-smoothstep(55,72,Math.abs(z)));
-  function flaredBox(width,height,side=0){
-    const geo=new THREE.BoxGeometry(width,height,STRAIGHT,1,1,68);
-    const pos=geo.attributes.position;
-    for(let i=0;i<pos.count;i++){
-      const x=pos.getX(i);
-      pos.setX(i,x+(side || Math.sign(x))*shoulder(pos.getZ(i)));
+  // Sample the actual alignments, including the island flares. Offset a high
+  // pier sideways when its vertical shaft would pass through a lower track.
+  for(let z=-1014;z<=1020;z+=36){
+    const section=[];
+    for(const e of network.edges){
+      const t=(z-e.a.z)/(e.b.z-e.a.z);
+      if(!(t>=0 && t<1) || e.mode)continue;
+      const [x,h]=e.point(t);
+      if(Math.abs(x)<10 && z<=44)continue; // The depot has its own frame.
+      section.push({x,h});
     }
-    geo.computeVertexNormals();
-    return geo;
-  }
-  const deck = new THREE.Mesh(flaredBox(10.8,1.1), concrete);
-  deck.position.y = 8.45;
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  scene.add(deck);
-
-  for (const side of [-1, 1]){
-    const wall = new THREE.Mesh(flaredBox(.32,1.2,side), concrete);
-    wall.position.set(side * 5.2, 9.6, 0);
-    wall.castShadow = true;
-    wall.receiveShadow = true;
-    scene.add(wall);
-
-    const cap = new THREE.Mesh(flaredBox(.44,.09,side), concreteDark);
-    cap.position.set(side * 5.2, 10.24, 0);
-    scene.add(cap);
-
-    // small service lamps on the parapet
-    for (let z = -70; z <= 70; z += 70){
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.15, 6), poleMat);
-      post.position.set(side * (5.24+shoulder(z)), 10.85, z);
-      scene.add(post);
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), glowMat);
-      lamp.position.set(post.position.x, 11.5, z);
-      scene.add(lamp);
+    for(const {x,h} of section){
+      const lower=section.filter(p=>p.h<h);
+      const free=xx=>lower.every(p=>Math.abs(p.x-xx)>2.5);
+      let pier=x;
+      for(let n=1;!free(pier);n++)pier=x+(n%2?1:-1)*Math.ceil(n/2)*2.6;
+      const height=RAIL_TOP+h-1.25;
+      block(scene,0x89847c,pier,height/2,z,1,height,1.4);
+      if(pier!==x)block(scene,0x89847c,(x+pier)/2,height-.25,z,Math.abs(x-pier)+1,.5,1.4);
     }
   }
-
-  for (let z = -84; z <= 84; z += 42){
-    const pier = new THREE.Group();
-    for (const side of [-1, 1]){
-      const col = new THREE.Mesh(new THREE.BoxGeometry(1.2, 7.9, 1.2), concrete);
-      col.position.set(side * 2.9, 3.95, 0);
-      col.castShadow = true;
-      pier.add(col);
-    }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(9.8+2*shoulder(z), 0.8, 1.7), concreteDark);
-    head.position.y = 8.0;
-    head.castShadow = true;
-    pier.add(head);
-    pier.position.z = z;
-    scene.add(pier);
-  }
+  const halfWidth=network.pitch+2.6;
+  for(let level=0;level<3;level++)
+    block(scene,0x817d77,0,RAIL_TOP+6*level-1.18,-20,2*halfWidth,.8,130);
+  for(const x of [.6-halfWidth,halfWidth-.6])for(const z of [-80,-42,0,40])
+    block(scene,0x74716d,x,(RAIL_TOP+16)/2,z,.65,RAIL_TOP+16,.85);
+  block(scene,0x53575a,0,RAIL_TOP+16.3,-20,2*halfWidth+.6,.5,131);
 }
 
 /* ------------------------------------------------------------------ */
 /*  Rubber-tyred guideway, shown with the crossover set to diverge.    */
 /* ------------------------------------------------------------------ */
-const switchMeshes = [];
+const switchAnimations=[];
 {
   // Sweep the entire cross-section as one coloured mesh. Long straight
   // spans need only two stations; only the curved switch needs subdivision.
@@ -684,13 +636,13 @@ const switchMeshes = [];
     [1.15, 0, 1.45, 0, 0xbbb4a7],
     [1.45, 0, 1.45, -.32, 0x746e65]
   ];
-  function sweep(stations, point, sections = profile, moving = false){
-    const positions = [], thrown = [], colours = [], indices = [];
+  function sweep(stations, point, sections = profile){
+    const positions = [], colours = [], indices = [];
     const p = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3();
     function pair(dst,s,state,a,h,b,k){
       point(s,state,p);
       point(s+.005,state,n).sub(point(s-.005,state,q)).normalize();
-      dst.push(p.x+a*n.z,RAIL_TOP+h,p.z-a*n.x,p.x+b*n.z,RAIL_TOP+k,p.z-b*n.x);
+      dst.push(p.x+a*n.z,p.y+h,p.z-a*n.x,p.x+b*n.z,p.y+k,p.z-b*n.x);
     }
     for (const [a,h,b,k,tint] of sections){
       const colour = new THREE.Color(tint);
@@ -698,7 +650,6 @@ const switchMeshes = [];
       for (const z of stations){
         const i = positions.length/3;
         pair(positions,z,0,a,h,b,k);
-        if (moving) pair(thrown,z,1,a,h,b,k);
         colours.push(colour.r,colour.g,colour.b,colour.r,colour.g,colour.b);
         if (previous !== undefined) indices.push(previous,i,previous+1,previous+1,i,i+1);
         previous = i;
@@ -707,41 +658,47 @@ const switchMeshes = [];
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
-    if (moving) geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(thrown,3)];
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({vertexColors:true}));
     scene.add(mesh);
-    if (moving) switchMeshes.push({mesh,turnout:stations[0]<0?0:1});
+    return mesh;
   }
   const span = (a,b,n) => Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
-  const station = (z,state,p) => p.set(-3.5+state*branchOffset(z),RAIL_TOP,z);
   const beam = [[-1.6,-1.25,-1.6,-.32,0x847f78],[-1.6,-.32,1.6,-.32,0x9a958a],
     [1.6,-.32,1.6,-1.25,0x847f78],[1.6,-1.25,-1.6,-1.25,0x665f5c]];
-  const left=(z,_,p)=>p.set(-3.5,RAIL_TOP,z);
-  const right=(z,_,p)=>p.set(3.5,RAIL_TOP,z);
-  const diagonal=(z,_,p)=>station(z,1,p);
   const rail=profile.slice(6,9);
   // Leave open channels in the fixed turnout table for all three guide paths.
   // Each lateral strip ends exactly where the diagonal channel meets it.
-  function table(a,b){
-    const centres=t=>[-3.5,3.5,-3.5+branchOffset(t)];
-    const edges=t=>[-4.95,4.95,...centres(t).flatMap(c=>
-      [-1.15,-.77,-.46,.46,.77,1.15].map(offset=>c+offset))].sort((x,y)=>x-y);
-    const verts=[],colors=[];
+  const plateMaterial=new THREE.MeshStandardMaterial({color:0xa4afb4,metalness:.76,roughness:.42});
+  function table(a,b,centres,height,sw){
+    // Project perpendicular tyre/channel widths onto each constant-Z slice.
+    function section(z){
+      const axes=centres(z),prev=centres(z-.01),next=centres(z+.01);
+      const scales=axes.map((_,i)=>Math.hypot(1,(next[i]-prev[i])/.02));
+      const edges=[Math.min(...axes.map((x,i)=>x-1.45*scales[i])),
+        Math.max(...axes.map((x,i)=>x+1.45*scales[i])),...axes.flatMap((x,i)=>
+          [-1.15,-.77,-.46,.46,.77,1.15].map(d=>x+d*scales[i]))].sort((u,v)=>u-v);
+      return {axes,scales,edges};
+    }
+    const verts=[],colors=[],strip=[];
     for(let z=a;z<b;z+=.25){
-      const e=edges(z), f=edges(z+.25), mid=edges(z+.125);
+      const e=section(z).edges,f=section(z+.25).edges;
+      const {axes,scales,edges:mid}=section(z+.125);
       for(let i=0;i<mid.length-1;i++){
         const x=(mid[i]+mid[i+1])/2;
-        const distances=centres(z+.125).map(c=>Math.abs(c-x));
+        const distances=axes.map((c,j)=>Math.abs(c-x)/scales[j]);
         const groove=distances.some(d=>d<.46);
         const tyre=distances.some(d=>d>.77 && d<1.15);
-        const h=RAIL_TOP+(groove?-.29:0);
-        const median=Math.abs(x)<3.04;
-        const hazard=median && Math.abs(x+3.5-branchOffset(z+.125))<1.65;
+        const h=height+(groove?-.29:0);
+        const median=distances.every(d=>d>1.2);
+        const hazard=median;
         const tint=new THREE.Color(groove?0x303438:tyre?0x777269:hazard && (z-a)%2<.25?0xe7b638:median?0xaca79b:0xb7b3aa);
         verts.push(e[i],h,z,f[i],h,z+.25,e[i+1],h,z,e[i+1],h,z,f[i],h,z+.25,f[i+1],h,z+.25);
         for(let k=0;k<6;k++) colors.push(tint.r,tint.g,tint.b);
+        if(groove && tyre){
+          strip.push(e[i],0,z,f[i],0,z+.25,e[i+1],0,z,e[i+1],0,z,f[i],0,z+.25,f[i+1],0,z+.25);
+        }
       }
     }
     const g=new THREE.BufferGeometry();
@@ -749,53 +706,86 @@ const switchMeshes = [];
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
     g.computeVertexNormals();
     scene.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true})));
-  }
-  for(const [a,b] of [[-HALF,-45],[-17,17],[45,HALF]]){
-    for(const lane of [left,right]) sweep([a,b],lane);
-  }
-  for(const [a,b] of [[-45,-17],[17,45]]){
-    table(a,b);
-    const entry=a<0?left:right, exit=a<0?right:left;
-    sweep([a+7,b],entry,rail);
-    sweep([a,b-7],exit,rail);
-    sweep(span(a+7,b-7,20),diagonal,rail);
-    for(const [start,end,lane] of [[a,a+7,entry],[b-7,b,exit]]){
-      sweep(span(start,end,14),(z,state,p)=>{
-        lane(z,0,p);
-        p.x+=(branchOffset(z)-3.5-p.x)*state;
-        return p;
-      },rail,true);
+    if(strip.length){
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(strip,3));geometry.computeVertexNormals();
+      const plate=new THREE.Mesh(geometry,plateMaterial);scene.add(plate);
+      plate.name=sw.name+' / fixed tyre plates';
+      plate.position.y=height;
     }
   }
-  const back = [...span(STRAIGHT,STRAIGHT+ARC,60),2*STRAIGHT+ARC,
-    ...span(2*STRAIGHT+ARC,CIRCUIT,60).slice(1)];
-  sweep(back,circuitPoint,[...beam,...profile]);
-  const inner=(s,_,p)=>loopPoint(s,1,p);
-  sweep(back,inner,[...beam,...profile]);
-  const supports = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4,8.1,1.4),concrete,11);
-  const m = new THREE.Matrix4(), p = new THREE.Vector3();
-  function placePier(mesh,i,p){
-    const offset=p.x-ROAD_X;
-    const x=Math.abs(offset)<4.3 ? ROAD_X :
-      ROAD_X+Math.sign(offset)*Math.max(8.5,Math.abs(offset));
-    mesh.setMatrixAt(i,m.makeTranslation(x,4.05,p.z));
-    if(Math.abs(x-p.x)>.01){
-      const cap=new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x-p.x)+1.4,.65,1.4),concreteDark);
-      cap.position.set((x+p.x)/2,7.85,p.z);
-      scene.add(cap);
+  for(const e of network.edges.filter(e=>!e.sw)){
+    const curved=e.a.x!==e.b.x || e.a.h!==e.b.h;
+    sweep(span(0,1,curved?64:1),(t,_,p)=>{
+      const [x,h,z]=e.point(t);return p.set(x,h+RAIL_TOP,z);
+    },[...beam,...profile]);
+    if(e.a.z===e.b.z){
+      const [x,h,z]=e.at(e.length/2),height=RAIL_TOP+h-1.25;
+      block(scene,0x89847c,ROAD_X,height/2,z,1,height,1.2);
+      block(scene,0x89847c,(ROAD_X+x)/2,height-.3,z,Math.abs(ROAD_X-x)+1,.6,1.2);
     }
   }
-  for (let i=0;i<supports.count;i++){
-    circuitPoint(STRAIGHT+(i+.5)*(CIRCUIT-STRAIGHT)/supports.count,0,p);
-    placePier(supports,i,p);
+  const hingeGeometry=new THREE.CylinderGeometry(.085,.085,.38,12);
+  for(const sw of network.switches){
+    const paths=sw.edges,base=paths[0], dz=base.b.z-base.a.z;
+    const pointX=(e,z)=>e.point((z-base.a.z)/dz)[0];
+    const a=Math.min(base.a.z,base.b.z),b=Math.max(base.a.z,base.b.z),y=RAIL_TOP+base.a.h;
+    table(a,b,z=>paths.map(e=>pointX(e,z)),y,sw);
+    const xs=paths.flatMap(e=>[e.a.x,e.b.x]),left=Math.min(...xs),right=Math.max(...xs);
+    block(scene,0x8b867d,(left+right)/2,y-.82,(a+b)/2,right-left+3.2,1,b-a);
+    const ends=(e,z)=>z===base.a.z?e.a:e.b;
+    const draw=(e,start,end)=>sweep(span(start,end,32),(z,_,p)=>p.set(pointX(e,z),y,z),rail);
+    // The curved heel lies 0.48 m from the main axis, inside the
+    // inner tyre edge (0.77 m), rather than beyond the crossing plate.
+    const reach=(b-a)*Math.sqrt(.48*.375/(right-left));
+    function tongue(e,heel,toe,mate){
+      const pivot=new THREE.Group();
+      pivot.position.set(pointX(e,heel),y-.11,heel);scene.add(pivot);
+      const blade=draw(e,Math.min(heel,toe),Math.max(heel,toe));
+      blade.geometry.translate(-pivot.position.x,-pivot.position.y,-heel);
+      pivot.add(blade);
+      pivot.add(new THREE.Mesh(hingeGeometry,plateMaterial));
+      pivot.name=sw.name+' / '+(e.mode?'turnout':'main')+' tongue';
+      const away=Math.sign(pointX(e,heel)-pointX(mate,heel));
+      const open=away*Math.sign(toe-heel)*Math.asin(.30/reach);
+      switchAnimations.push(()=>pivot.rotation.y=open*(1-sw.weights[e.mode]));
+    }
+    function fixedRail(e,start,end){
+      // End the fixed rail on each side of a permanent tyre crossing.
+      // Include the rail half-width so even its edge stays off the plate.
+      const clear=z=>paths.every(other=>{
+        if(other===e)return true;
+        const scale=Math.hypot(1,(pointX(other,z+.01)-pointX(other,z-.01))/.02);
+        const d=Math.abs(pointX(e,z)-pointX(other,z))/scale;
+        return d<.65 || d>1.27;
+      });
+      let first=null;
+      for(let z=start;z<end-1e-8;){
+        const next=Math.min(end,z+.1);
+        if(clear(z)&&clear(next)){if(first===null)first=z;}
+        else if(first!==null){draw(e,first,z);first=null;}
+        z=next;
+      }
+      if(first!==null)draw(e,first,end);
+    }
+    for(const e of paths){
+      const shared=z=>paths.some(other=>other!==e && ends(other,z)===ends(e,z));
+      const start=a+(shared(a)?reach:0),end=b-(shared(b)?reach:0);
+      if(sw.scissors && e.mode){
+        fixedRail(e,start,(a+b)/2-2.5);fixedRail(e,(a+b)/2+2.5,end);
+      }else fixedRail(e,start,end);
+      for(const zEnd of [a,b]){
+        const mate=paths.find(other=>other!==e && ends(other,zEnd)===ends(e,zEnd));
+        if(mate)tongue(e,zEnd===a?start:end,zEnd,mate);
+      }
+    }
+    if(sw.scissors){
+      const angle=Math.atan((right-left)/(.75*(b-a)));
+      const pivot=block(scene,0xc1c4c5,(left+right)/2,y-.11,(a+b)/2,.2,.38,5/Math.cos(angle));
+      switchAnimations.push(()=>pivot.rotation.y=angle*(sw.weights[1]-sw.weights[2]));
+    }
+    sw.weights=sw.options.map((_,i)=>Number(i===0));
   }
-  scene.add(supports);
-  const innerSupports=supports.clone();
-  for(let i=0;i<innerSupports.count;i++){
-    inner(STRAIGHT+(i+.5)*(CIRCUIT-STRAIGHT)/innerSupports.count,0,p);
-    placePier(innerSupports,i,p);
-  }
-  scene.add(innerSupports);
 }
 
 /* signals */
@@ -804,13 +794,22 @@ const signals=[0xff332d,0xfffaf0].map(color=>new THREE.MeshBasicMaterial({color,
 const signalBase=new THREE.CylinderGeometry(.18,.23,.28,12);
 const signalHead=new THREE.BoxGeometry(.46,.48,.24);
 const signalLens=new THREE.CircleGeometry(.165,24);
-const points=[['A',-45,-17],['B',17,45]].map(([name,z0,z1],i)=>{
-  const forward=i===0?1:-1;
-  const common=i===0?z0:z1;
-  const lamps=[];
-  for(const [z,dir] of [[z0,1],[z1,-1]]) for(const lane of [0,1]){
+const points=network.switches;
+const locationSelect=document.getElementById('switchLocation'),alignment=document.getElementById('alignment');
+points.forEach((p,i)=>locationSelect.add(new Option(p.name,i)));
+function selectSwitch(){
+  const p=points[Number(locationSelect.value)];
+  alignment.replaceChildren(...p.options.map((name,i)=>new Option(name,i)));
+  alignment.value=p.request;
+}
+locationSelect.onchange=selectSwitch;selectSwitch();
+alignment.onchange=()=>points[Number(locationSelect.value)].request=Number(alignment.value);
+for(const point of points){
+  point.lamps=[];
+  for(const end of ['a','b'])for(const n of new Set(point.edges.map(e=>e[end]))){
+    const dir=(end==='a'?1:-1)*Math.sign(point.edges[0].b.z-point.edges[0].a.z);
     const assembly=new THREE.Group();
-    assembly.position.set(lane?1.8:-1.8,RAIL_TOP,z-dir*.7);
+    assembly.position.set(n.x+1.9*dir,RAIL_TOP+n.h,n.z-dir*.7);
     // The lens normal is local +Z; it must point against incoming travel.
     assembly.rotation.y=dir===1?Math.PI:0;
     const base=new THREE.Mesh(signalBase,poleMat);
@@ -821,15 +820,9 @@ const points=[['A',-45,-17],['B',17,45]].map(([name,z0,z1],i)=>{
     lens.position.set(0,.5,.122);
     assembly.add(base,head,lens);
     scene.add(assembly);
-    lamps.push({lane,dir,lens});
+    point.lamps.push({end,n,lens});
   }
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#22272c';ctx.fillRect(0,0,64,64);
-  ctx.fillStyle='white';ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.fillText(name,32,50);
-  const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas)}));
-  label.position.set(-1.8,RAIL_TOP+1.1,common-forward*.7);label.scale.setScalar(.85);scene.add(label);
-  return {name,start:HALF+z0,end:HALF+z1,selector:document.getElementById('point'+name),setting:0,lamps};
-});
+}
 
 /* ------------------------------------------------------------------ */
 /*  train textures                                                     */
@@ -1088,13 +1081,13 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.enablePan = false;
 controls.minDistance = 8;
-controls.maxDistance = 34;
+controls.maxDistance = 160;
 controls.minPolarAngle = 0.18;
 controls.maxPolarAngle = 1.5;
 controls.autoRotate = true;
 controls.autoRotateSpeed = 0.55;
 
-const focusPoint = circuitPoint(0,0,new THREE.Vector3());
+const focusPoint = new THREE.Vector3(network.home.a.x,RAIL_TOP,0);
 focusPoint.y+=2.1;
 controls.target.copy(focusPoint);
 camera.position.copy(focusPoint).add(new THREE.Vector3(-20, 13, 19));
@@ -1123,10 +1116,10 @@ const routeEl = document.getElementById('route');
 
 const throttle=document.getElementById('throttle');
 const viewMode=document.getElementById('viewMode');
-let stationS=STRAIGHT+ARC+HALF+12, tailS=stationS-22.3;
+let stationS=46, tailS=stationS-22.3;
+let path=[{e:network.home,start:0,end:network.home.length}];
 let speed=0, runningDir=1;
 const ACCEL=1.1, BRAKE=1.45; // metres per second squared
-const lanes=[0,0,0];
 const front=new THREE.Vector3(), rear=new THREE.Vector3(), probe=new THREE.Vector3();
 const tangent=new THREE.Vector3();
 let firstFrame = true;
@@ -1135,11 +1128,9 @@ const focus = new THREE.Vector3();
 const shift = new THREE.Vector3();
 
 function routePoint(s,out){
-  if(s<0 || s>STRAIGHT) return loopPoint(s,s<0?lanes[0]:lanes[2],out);
-  const z=s-HALF;
-  const lane=lanes[0]+(lanes[1]-lanes[0])*smoothstep(-45,-17,z)+
-    (lanes[2]-lanes[1])*smoothstep(17,45,z);
-  return out.set(-3.5+7*lane,RAIL_TOP,z);
+  const seg=path.find(seg=>seg.end>=s) || path[path.length-1];
+  const [x,h,z]=seg.e.at(s-seg.start);
+  return out.set(x,RAIL_TOP+h,z);
 }
 function direction(s){
   return routePoint(s+.01,tangent).sub(routePoint(s-.01,probe)).multiplyScalar(50);
@@ -1172,22 +1163,56 @@ const consist=[train,trailer];
 const leaves=consist.flatMap(car=>car.children.filter(p=>p.userData.door));
 const doorAmount=[0,1],doorTarget=[0,1]; // Local -X, +X; +X is left facing the A-end.
 const indexOfSide=side=>side>0?1:0;
-const deckY=RAIL_TOP+1.14, platformX=2*RADIUS-3.5;
-const platformSide=x=>Math.sign(x-platformX);
-const platformZ=22,edge=1.58,width=3;
+const deckY=RAIL_TOP+1.14,platformZ=22,stopOffset=14;
+let island=network.stations.find(p=>p.name==='B'),walkSide=1;
 function block(parent,color,x,y,z,w,h,d){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
   m.position.set(x,y,z);parent.add(m);return m;
 }
-for(const side of [-1,1]){
-  const x=platformX+side*(edge+width/2);
-  block(scene,0xa59f94,x,deckY-.45,0,width,.9,platformZ*2);
-  block(scene,0xe8b44b,platformX+side*(edge+.24),deckY+.009,0,.14,.018,platformZ*2);
-  const railX=x+side*(width/2-.07);
-  block(scene,0x697377,railX,deckY+.98,0,.06,.07,platformZ*2);
-  for(let z=-21;z<=21;z+=3) block(scene,0x697377,railX,deckY+.49,z,.055,.98,.055);
-  for(const z of [-16,0,16]) block(scene,0x878582,x,(deckY-.9)/2,z,.8,deckY-.9,1.2);
+function sign(text,x,y,z,w){
+  const c=document.createElement('canvas');c.width=768;c.height=96;
+  const ctx=c.getContext('2d');ctx.fillStyle='#263338';ctx.fillRect(0,0,768,96);
+  ctx.fillStyle='#d5a547';ctx.fillRect(0,86,768,10);ctx.fillStyle='#fff';
+  ctx.font='bold 54px Segoe UI';ctx.textAlign='center';ctx.fillText(text,384,65,735);
+  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  const label=new THREE.Sprite(new THREE.SpriteMaterial({map:tex}));
+  label.position.set(x,y,z);label.scale.set(w,w/8,1);scene.add(label);
 }
+for(const p of network.stations){
+  const x=(p.left+p.right)/2,w=p.right-p.left;
+  block(scene,0xa59f94,x,deckY-.45,p.z,w,.9,44);
+  for(const xx of [p.left+.23,p.right-.23])block(scene,0xe8b44b,xx,deckY+.012,p.z,.14,.02,44);
+  for(const dir of [-1,1]){
+    const z=p.z+dir*stopOffset;
+    block(scene,0xffffff,x,deckY+.032,z,w,.018,.17);
+    sign('2 CAR STOP',x,deckY+2.5,z,2.8);
+  }
+  block(scene,0x697b7d,x,deckY+4.7,p.z,w+2,.28,46);
+  block(scene,0xae852d,x,deckY+4.51,p.z,w+2,.12,46);
+  for(const dz of [-20,-10,12,20]){
+    block(scene,0x878582,x,deckY/2,p.z+dz,.8,deckY,1.2);
+    block(scene,0x51585b,x,deckY+2.25,p.z+dz,.22,4.5,.3);
+  }
+  for(const dz of [-12,12])sign(`Station ${p.name}  |  ${p.faces}`,x,deckY+3.65,p.z+dz,6);
+  if(p.name==='B'){
+    const roadside=p===island;
+    sign(roadside?'a  |  Station A':'c  |  Depot',p.left+.4,deckY+3.45,-4,4);
+    sign(roadside?'b  |  Depot':'d  |  Station C',p.right-.4,deckY+3.45,4,4);
+  }
+}
+for(const e of network.berths){
+  const {x,h}=e.b,y=RAIL_TOP+h,z=-74;
+  // Parked stock uses an exterior-only model; there is no passenger saloon to render.
+  block(scene,0xd5d9d8,x,y+1.95,z,2.85,2.55,12.9);
+  block(scene,0x596873,x,y+2.60,z,2.88,1.05,12.95);
+  block(scene,0x4ab8b6,x,y+1.56,z,2.90,.35,12.94);
+  block(scene,0xd8dbd7,x,y+3.38,z,2.91,.32,13);
+  for(const dz of [-4.8,-2.9,0,2.9,4.8])block(scene,0x808689,x,y+2.59,z+dz,2.91,1.1,.12);
+  for(const dz of [-4.15,4.15])block(scene,0x292c30,x,y+.43,z+dz,2.25,.84,1.05);
+  sign(e.name,x,y+3.95,-44,4);
+}
+sign('DEPOT  |  RECEPTION',0,RAIL_TOP+3.8,238,9);
+sign('DEPOT',0,RAIL_TOP+17.3,35,11);
 const human=new THREE.Group(),limbs=[];
 block(human,0x2d6877,0,1.12,0,.43,.57,.25);
 const head=new THREE.Mesh(new THREE.SphereGeometry(.16,14,12),new THREE.MeshStandardMaterial({color:0xbd8566}));
@@ -1220,17 +1245,19 @@ function doorway(){
     if(doorTarget[i]!==1 || doorAmount[i]!==1)continue;
     for(const z of [-3.1,3.1]){
       landing.set(side*2.05,1.14,z);car.localToWorld(landing);
-      const offset=Math.abs(landing.x-platformX);
-      if(offset<edge || offset>edge+width || Math.abs(landing.z)>platformZ-.4)continue;
+      const p=network.stations.find(p=>landing.x>=p.left && landing.x<=p.right &&
+        Math.abs(landing.z-p.z)<platformZ-.4 && Math.abs(landing.y-deckY)<.2);
+      if(!p)continue;
       const distance=aboard?Math.abs(z-saloon.position.z):landing.distanceTo(human.position);
-      if(distance<min && (aboard || distance<1.55)){min=distance;best={car,point:landing.clone()};}
+      if(distance<min && (aboard || distance<1.55)){min=distance;best={car,platform:p,point:landing.clone()};}
     }
   }
   return best;
 }
 function transfer(){
   const d=doorway();if(!d)return;
-  if(aboard){human.position.copy(d.point);aboard=null;walkYaw=0;walkPitch=.33;}
+  if(aboard){island=d.platform;walkSide=d.point.x<(island.left+island.right)/2?1:-1;
+    human.position.copy(d.point);aboard=null;walkYaw=0;walkPitch=.33;}
   else{aboard=d.car;aboard.add(saloon);viewMode.value='saloon';}
   human.visible=!aboard;keys.clear();throttle.value=0;endLook();
 }
@@ -1270,19 +1297,19 @@ for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.add
 viewMode.addEventListener('change',endLook);
 window.addEventListener('blur',()=>{keys.clear();endLook();});
 function walking(dt){
-  const s=platformSide(human.position.x);
+  const s=walkSide;
   const input=(a,b)=>Number(keys.has(a)||keys.has(b));
   const f=input('KeyW','ArrowUp')-input('KeyS','ArrowDown'),r=input('KeyD','ArrowRight')-input('KeyA','ArrowLeft');
   const yaw=Math.atan2(.8*s,.6*s)+walkYaw,bx=Math.sin(yaw),bz=Math.cos(yaw);
   const dx=-bx*f+bz*r,dz=-bz*f-bx*r,k=2.7*dt/Math.max(1,Math.hypot(f,r));
-  human.position.x=platformX+s*THREE.MathUtils.clamp(s*(human.position.x+dx*k-platformX),edge+.24,edge+width-.24);
-  human.position.z=THREE.MathUtils.clamp(human.position.z+dz*k,-platformZ+.3,platformZ-.3);
+  human.position.x=THREE.MathUtils.clamp(human.position.x+dx*k,island.left+.24,island.right-.24);
+  human.position.z=THREE.MathUtils.clamp(human.position.z+dz*k,island.z-platformZ+.3,island.z+platformZ-.3);
   if(f||r){walkCycle+=dt*8;human.rotation.y=Math.atan2(dx,dz);}
   for(const {joint,phase} of limbs) joint.rotation.x=(f||r)?phase*.44*Math.sin(walkCycle):0;
   // Shorten the orbit arm on the track-facing edge instead of passing
   // the camera through a parked car when the player looks back at the platform.
-  const room=s*(human.position.x-platformX)-1.61;
-  const arm=Math.min(4.5*Math.cos(walkPitch),s*bx<-.001?room/(-s*bx):Infinity);
+  const room=bx>0?island.right-human.position.x:human.position.x-island.left;
+  const arm=Math.min(4.5*Math.cos(walkPitch),room/Math.max(.001,Math.abs(bx)));
   walkCamera.position.copy(human.position).add(look.set(bx*arm,1.30+4.5*Math.sin(walkPitch),bz*arm));
   walkCamera.lookAt(look.copy(human.position).add(landing.set(-bx*.5,1.20,-bz*.5)));
 }
@@ -1293,14 +1320,14 @@ function serviceDesk(){
   if(state===lastDeskState)return;
   lastDeskState=state;
   interact.disabled=!d;interact.textContent=aboard?'Alight onto platform (E)':'Board train (E)';
-  for(const el of [viewMode,travel,...points.map(p=>p.selector),stopButton]) el.disabled=!aboard;
+  for(const el of [viewMode,travel,locationSelect,alignment,stopButton]) el.disabled=!aboard;
   throttle.disabled=!aboard || locked;
   buttons.forEach((b,n)=>{
     const open=sideIndices(n).every(i=>doorTarget[i]);
     b.disabled=!aboard || speed!==0;b.textContent=(open?'Close ':'Open ')+['left','right','both'][n];
   });
   desk('driveDesk').hidden=!aboard;desk('walkHelp').hidden=!!aboard;
-  desk('modeTitle').textContent=aboard?'DRIVING DESK':'ON FOOT';
+  desk('modeTitle').textContent=aboard?'DRIVING DESK':`STATION ${island.name} / PLATFORM ${island.faces}`;
   document.querySelector('.telemetry').hidden=!aboard;
   const text=!aboard?(d?'At an open door. Press E to board.':'Walk to an open door using WASD or the arrows.'):
     speed>0?'Operating. Brake alongside the platform to alight.':
@@ -1316,7 +1343,7 @@ for(const axle of axles.slice()){
   scene.add(copy); axles.push(copy);
 }
 function behind(s,contact,distance){
-  let lo=0, hi=(distance+1)*RADIUS/(RADIUS-7);
+  let lo=0, hi=distance+2;
   for(let i=0;i<15;i++){
     const d=(lo+hi)/2;
     if(routePoint(s-d,probe).distanceToSquared(contact)<distance**2) lo=d;
@@ -1329,11 +1356,15 @@ function poseCar(car,s,firstAxle){
   const rearS=behind(s,front,8.3);
   routePoint(rearS,rear);
   car.position.copy(front).lerp(rear,.5);
+  car.rotation.order='YXZ';
+  car.rotation.x=-Math.atan2(front.y-rear.y,Math.hypot(front.x-rear.x,front.z-rear.z));
   car.rotation.y=Math.atan2(front.x-rear.x,front.z-rear.z);
   for(let i=0;i<2;i++){
     const t=direction(i===0?s:rearS);
     axles[firstAxle+i].position.copy(i===0?front:rear);
     axles[firstAxle+i].rotation.y=Math.atan2(t.x,t.z);
+    axles[firstAxle+i].rotation.order='YXZ';
+    axles[firstAxle+i].rotation.x=-Math.atan2(t.y,Math.hypot(t.x,t.z));
   }
   return rearS;
 }
@@ -1342,74 +1373,81 @@ function updateTrainTransform(){
   tailS=poseCar(trailer,behind(rearS,rear,5.7),2);
 }
 
-// Cross connects outer-to-inner at A and inner-to-outer at B in forward travel.
-// The disconnected approach must wait for Straight instead of jumping tracks.
-function nextLane(i,dir,lane,setting){
-  if(setting===0) return lane;
-  if(setting!==1 || lane!==(dir>0?i:1-i)) return null;
-  return 1-lane;
+function extendPath(dir,bound){
+  for(;;){
+    const seg=dir>0?path[path.length-1]:path[0],edge=seg.e;
+    const end=dir>0?seg.end:seg.start;
+    if((end-bound)*dir>=0)return end;
+    const adjacent=dir>0?edge.b.out:edge.a.in;
+    const next=adjacent.find(e=>!e.sw || e.sw.setting===e.mode);
+    if(!next)return end;
+    const length=next.length-(next.parked?19:0);
+    if(dir>0)path.push({e:next,start:end,end:end+length});
+    else path.unshift({e:next,start:end-length,end});
+  }
+}
+const switchSpeed=20/3.6;
+let switchDistance=Infinity;
+function stationGuide(dir,nose){
+  for(const seg of path){
+    const p=network.stations.find(p=>seg.e.name==='Station '+p.name);
+    if(!p)continue;
+    const target=seg.start+p.z+dir*stopOffset-seg.e.a.z;
+    const distance=dir*(target-nose);
+    if(distance>150 || distance< -20)continue;
+    const offset=Math.abs(distance);
+    const cue=offset<=.5?(speed===0?'On mark':'At mark'):
+      distance<0?`${offset.toFixed(1)} m past mark`:
+      `${offset<10?offset.toFixed(1):Math.round(offset)} m to mark`;
+    return `Station ${p.name} | ${cue}`;
+  }
+  return '';
 }
 function stepMotion(dt){
   const requestedDir=Number(travel.value);
   if(speed===0) runningDir=requestedDir;
   const dir=runningDir;
-  const scale=direction(stationS).length();
   const sealed=doorAmount.every(v=>v===0)&&doorTarget.every(v=>v===0);
   let limit=aboard && sealed && dir===requestedDir?Number(throttle.value)/3.6:0;
-  let stopDistance=Infinity;
-  const passages=[];
-  let predictedLane=null;
-  for(const i of (dir>0?[0,1]:[1,0])){
-    const p=points[i];
-    // The reference axle is always at the A-end of the consist, even in reverse.
-    const low=p.start-3, high=p.end+26;
-    const locked=stationS>low && stationS<high;
-    const request=Number(p.selector.value);
-    const from=dir>0?i:i+1, to=dir>0?i+1:i;
-    const edge=dir>0?low:high;
-    const distance=(edge-stationS)*dir;
-    const incoming=predictedLane??lanes[from];
-    // Station units on the inner curve are longer than metres travelled.
-    // This lower bound keeps the braking envelope conservative on approaches.
-    const metres=distance*(RADIUS-7)/RADIUS;
-    const approachLocked=distance>=0 && speed>0 &&
-      metres<=speed*speed/(2*BRAKE)+speed*.1+.2 &&
-      nextLane(i,dir,incoming,p.setting)!==null;
-    if(!locked && !approachLocked){
-      p.setting+=Math.sign(request-p.setting)*Math.min(dt,Math.abs(request-p.setting));
-    }
-    p.status=locked || approachLocked?(request!==p.setting?'QUEUED':locked?'OCCUPIED':'APPROACH'):
-      p.setting!==request?'MOVING':p.setting?'CROSS':'STRAIGHT';
-    if(distance>=0){
-      const lane=nextLane(i,dir,incoming,p.setting);
-      if(lane===null){
-        stopDistance=Math.min(stopDistance,distance);
-        limit=Math.min(limit,Math.max(0,Math.sqrt(2*BRAKE*metres)-BRAKE*dt));
-        if(p.setting===request && metres<speed*speed/(2*BRAKE)+3)
-          p.status=speed>.1?'BRAKING':'HOLD: SET STRAIGHT';
-      }else{
-        predictedLane=lane;
-        passages.push({distance,to,lane});
-      }
+  const low=tailS-2.8,high=stationS+2.8,braking=speed*speed/(2*BRAKE)+speed*.12;
+  const reserved=path.filter(seg=>seg.end>low-(dir<0?braking:0) && seg.start<high+(dir>0?braking:0));
+  for(const p of points){
+    p.locked=reserved.some(seg=>seg.e.sw===p);
+    if(!p.locked){
+      p.weights.forEach((v,i)=>{
+        const target=Number(i===p.request);
+        p.weights[i]=v+Math.sign(target-v)*Math.min(dt,Math.abs(target-v));
+      });
+      p.setting=p.weights[p.request]===1?p.request:-1;
     }
   }
+  // Retain track beneath both car bodies on reversal; re-trace only the unoccupied approaches.
+  path=path.filter(seg=>seg.end>low && seg.start<high);
+  const min=extendPath(-1,low-170),max=extendPath(1,high+170);
+  switchDistance=Infinity;
+  for(const seg of path){
+    if(!seg.e.sw || (dir>0?seg.end<low:seg.start>high))continue;
+    switchDistance=Math.min(switchDistance,Math.max(0,dir>0?seg.start-high:low-seg.end));
+  }
+  // Leave one integration step of margin so service braking finishes before entry.
+  limit=Math.min(limit,Math.sqrt(switchSpeed**2+2*BRAKE*Math.max(0,switchDistance-(speed+ACCEL*dt)*dt-.15)));
+  const stopDistance=Math.max(0,dir>0?max-high:low-min);
+  limit=Math.min(limit,Math.sqrt(2*BRAKE*stopDistance));
   const before=speed;
   speed+=Math.sign(limit-speed)*Math.min(Math.abs(limit-speed),(limit<speed?BRAKE:ACCEL)*dt);
-  const advance=Math.min(stopDistance,(before+speed)*.5*dt/scale);
-  for(const pass of passages) if(advance>pass.distance) lanes[pass.to]=pass.lane;
+  const advance=Math.min(stopDistance,(before+speed)*.5*dt);
+  if(advance>=stopDistance)speed=0;
   return advance*dir;
 }
 function updateSignals(){
-  for(const [i,p] of points.entries()){
-    const occupied=stationS+2.6>=p.start && tailS-2.6<=p.end;
-    for(const {lane,dir,lens} of p.lamps){
-      const dest=nextLane(i,dir,lane,p.setting);
-      const beyond=dir>0?p.end:p.start;
-      const onExit=lanes[dir>0?i+1:i]===dest &&
-        stationS+2.6>=beyond+(dir<0?-18:0) && tailS-2.6<=beyond+(dir>0?18:0);
-      lens.material=signals[Number(!occupied && dest!==null && !onExit && p.status!=='MOVING')];
-    }
+  for(const p of points){
+    const occupied=path.some(seg=>seg.e.sw===p && seg.end>tailS-2.7 && seg.start<stationS+2.7);
+    for(const {n,end,lens} of p.lamps)
+      lens.material=signals[Number(!occupied && p.edges.some(e=>e[end]===n && e.mode===p.setting))];
   }
+  const p=points[Number(locationSelect.value)];
+  desk('switchStatus').textContent=p.locked?(p.request!==p.setting?'Locked / change queued':'Route locked'):
+    p.setting===-1?'Guide rail moving':'Set: '+p.options[p.setting];
 }
 updateTrainTransform();
 human.position.copy(train.localToWorld(new THREE.Vector3(2.5,1.14,-3.1)));
@@ -1427,10 +1465,7 @@ function animate(){
   const dir=runningDir;
   updateHeadlights(dir);
   stationS+=advance;
-  // Change lap coordinates far from either turnout, where both cars share a lane.
-  if(stationS>=CIRCUIT-100){stationS-=CIRCUIT; lanes.fill(lanes[2]);}
-  if(stationS< -100){stationS+=CIRCUIT; lanes.fill(lanes[0]);}
-  for(const {mesh,turnout} of switchMeshes) mesh.morphTargetInfluences[0]=points[turnout].setting;
+  for(const update of switchAnimations)update();
   updateTrainTransform();
   updateSignals();
   for(const w of wheels) w.rotation.x+=speed*dir*dt/.42;
@@ -1456,8 +1491,11 @@ function animate(){
   }
 
   // hud
-  routeEl.textContent=points.map(p=>`${p.name}: ${p.status}`).join(' / ');
+  routeEl.textContent=(path.find(seg=>seg.end>=stationS) || path[path.length-1]).e.name;
   speedEl.textContent = String(Math.round(speed*3.6));
+  desk('stopGuide').textContent=stationGuide(dir,dir>0?stationS+2.65:tailS-2.65);
+  desk('switchLimit').textContent=switchDistance===0?'Switch limit: 20 km/h':
+    switchDistance<=150?`20 km/h switch in ${Math.ceil(switchDistance)} m`:'';
 
   renderer.render(scene,!aboard?walkCamera:controls.enabled?camera:viewMode.value==='saloon'?saloon:dir>0?cabCamera:reverseCab);
 
